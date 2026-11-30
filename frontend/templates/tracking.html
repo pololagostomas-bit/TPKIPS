@@ -32,8 +32,12 @@
     <section id="result" hidden aria-labelledby="documentTitle">
       <div class="result-heading"><div><p class="eyebrow">RESULTADO DE LA CONSULTA</p><h2 id="documentTitle" tabindex="-1"></h2><p id="sourceDate" class="hint"></p></div><span id="documentStatus" class="status"></span></div>
       <p id="sourceWarning" class="warning" hidden></p>
-      <p id="documentDates" class="hint" hidden></p>
       <p id="noResults" class="hint" hidden>No encontramos este documento en el corte disponible. Revisa el tipo y el número completo.</p>
+      <section id="orderJourney" class="journey" aria-labelledby="orderJourneyTitle" hidden>
+        <h3 id="orderJourneyTitle">Recorrido del documento</h3>
+        <ol id="orderTimeline" class="timeline documentary" role="list"></ol>
+        <p id="orderJourneyEmpty" class="hint" hidden>El corte disponible todavía no registra hitos para este documento.</p>
+      </section>
       <div id="summary" class="summary"></div>
       <section id="journey" class="journey" aria-labelledby="journeyTitle">
         <div class="section-heading"><div><h3 id="journeyTitle">Recorrido del repuesto</h3><p id="journeyItem"></p></div><p id="journeyLegend" class="legend"></p></div>

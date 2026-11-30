@@ -50,7 +50,8 @@
   }
   function clear() {
     state.controller?.abort(); state.serial++; state.data = null;
-    $('searchButton').disabled = false; $('result').hidden = true; $('lines').replaceChildren(); $('timeline').replaceChildren();
+    $('searchButton').disabled = false; $('result').hidden = true;
+    for (const id of ['lines', 'timeline', 'references', 'orderTimeline', 'journeyItem', 'lineWarning', 'eta', 'sla']) $(id).replaceChildren();
   }
   function access() {
     clear(); $('workspace').hidden = true; $('passwordChange').hidden = true; $('access').hidden = false;
@@ -132,16 +133,29 @@
       row.querySelector('button')?.setAttribute('aria-pressed', String(i === index));
     });
   }
+  function renderOrderJourney(summary, details) {
+    $('orderJourney').hidden = details || !summary.total;
+    const steps = summary.timeline || [];
+    $('orderTimeline').hidden = !steps.length;
+    $('orderJourneyEmpty').hidden = !!steps.length;
+    $('orderTimeline').replaceChildren(...steps.map(step => {
+      const partial = step.lines < summary.total;
+      const marker = step.kind === 'estimate' ? 'estimate' : partial ? 'partial' : step.kind === 'receipt' ? 'confirmed' : 'informed';
+      const row = node('li', marker);
+      let period = date(step.date_from);
+      if (step.date_to && step.date_to !== step.date_from) period += ` al ${date(step.date_to)}`;
+      row.append(node('strong', '', step.label), node('span', '', period));
+      if (partial) row.append(node('span', '', `${quantity(step.lines)} de ${quantity(summary.total)} líneas`));
+      return row;
+    }));
+  }
   function render(data) {
     state.data = data;
     const summary = data.summary, source = data.source;
     const details = Array.isArray(data.lines);
     $('documentTitle').textContent = `${data.document.type} ${reference(data.document.number, data.document.type)}`;
     $('documentStatus').textContent = summary.status;
-    const documentDates = [['Fecha Triton confirmada en origen', summary.dates?.confirmed], ['Costeo informado', summary.dates?.costing]]
-      .filter(([, value]) => value).map(([label, value]) => `${label}: ${date(value)}`);
-    $('documentDates').hidden = details || !documentDates.length;
-    $('documentDates').textContent = documentDates.join(' · ');
+    renderOrderJourney(summary, details);
     $('sourceDate').textContent = `Corte de Importaciones: ${source.cutoff_at ? stamp(source.cutoff_at) : 'sin fecha de origen'}. Importado al WMS: ${stamp(source.loaded_at)}.` + (source.orders_updated_at ? ` OV actualizada: ${stamp(source.orders_updated_at)}.` : '');
     const warnings = [source.warning, source.orders_warning, source.coverage_warning].filter(Boolean);
     $('sourceWarning').hidden = !warnings.length; $('sourceWarning').textContent = warnings.join(' · ');
