@@ -97,9 +97,12 @@
     const line = state.data.lines[index], dates = line.dates || {};
     $('journey').hidden = false;
     $('journeyItem').textContent = (line.item || 'Referencia documental') + (line.description ? ' · ' + line.description : '');
+    const warehouse = line.received_qty != null;
+    $('journeyLegend').textContent = warehouse ? 'Las fechas de origen se muestran como informadas.' : 'Fechas de Importaciones. Recepción sin verificar en WMS.';
+    $('warehouseTiming').hidden = !warehouse;
     const received = (line.received_qty || 0) > 0;
     const complete = received && line.requested_qty != null && line.requested_qty > 0 && line.received_qty >= line.requested_qty;
-    const steps = [
+    const steps = warehouse ? [
       ['Solicitud', date(dates.request), !!dates.request, false],
       ['Compra', line.oc ? `${reference(line.oc, 'OC')} · ${line.approval}` : 'OC pendiente', !!line.oc, false],
       ['Fábrica', `${line.factory_order || 'Pedido sin confirmar'} · ${date(dates.order)}`, !!(line.factory_order || dates.order), false],
@@ -107,7 +110,14 @@
       ['Recibido', received ? `${quantity(line.received_qty)} de ${quantity(line.requested_qty)} · ${complete ? 'recepción completa' : 'parcial / por completar'}` : 'Sin recepción confirmada', received, complete],
       ['Ubicado', line.location || 'Pendiente de ubicación', !!line.location, !!line.location && complete],
       ['Costeo / transferencia', (dates.costing ? `Costeo informado: ${date(dates.costing)}. ` : 'Costeo sin fecha. ') + (line.transferred && complete ? 'Transferencia confirmada en WMS' : 'Transferencia por confirmar'), !!dates.costing || line.transferred, line.transferred && complete]
-    ];
+    ] : [
+      ['Solicitud', dates.request], ['Pedido a fábrica', dates.order], ['Factura', dates.invoice],
+      ['Recojo', dates.pickup], ['Callao informado', dates.callao],
+      [dates.confirmed ? 'Fecha Triton confirmada en origen' : 'Fecha Triton estimada', dates.confirmed || dates.estimated],
+      ['Costeo informado', dates.costing]
+    ].filter(([, value]) => value).map(([label, value]) => [label, date(value), true, false]);
+    $('timeline').classList.toggle('documentary', !warehouse);
+    $('timeline').hidden = !steps.length;
     $('timeline').replaceChildren(...steps.map(([label, detail, informed, confirmed]) => {
       const item = node('li', confirmed ? 'confirmed' : label === 'Recibido' && received ? 'partial' : informed ? 'informed' : '');
       item.append(node('strong', '', label), node('span', '', detail)); return item;
@@ -128,6 +138,10 @@
     const details = Array.isArray(data.lines);
     $('documentTitle').textContent = `${data.document.type} ${reference(data.document.number, data.document.type)}`;
     $('documentStatus').textContent = summary.status;
+    const documentDates = [['Fecha Triton confirmada en origen', summary.dates?.confirmed], ['Costeo informado', summary.dates?.costing]]
+      .filter(([, value]) => value).map(([label, value]) => `${label}: ${date(value)}`);
+    $('documentDates').hidden = details || !documentDates.length;
+    $('documentDates').textContent = documentDates.join(' · ');
     $('sourceDate').textContent = `Corte de Importaciones: ${source.cutoff_at ? stamp(source.cutoff_at) : 'sin fecha de origen'}. Importado al WMS: ${stamp(source.loaded_at)}.` + (source.orders_updated_at ? ` OV actualizada: ${stamp(source.orders_updated_at)}.` : '');
     const warnings = [source.warning, source.orders_warning, source.coverage_warning].filter(Boolean);
     $('sourceWarning').hidden = !warnings.length; $('sourceWarning').textContent = warnings.join(' · ');

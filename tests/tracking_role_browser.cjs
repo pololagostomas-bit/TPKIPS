@@ -45,11 +45,20 @@ async function verifyTracking(context, username, route, analyst) {
     await page.locator('#searchForm [name=number]').fill(number);
     await page.getByRole('button', {name: 'Consultar', exact: true}).click();
     await page.locator('#result').getByRole('heading', {name: type + ' ' + number, exact: true}).waitFor();
-    if (analyst) await page.locator('#lines').getByText(part, {exact: true}).waitFor();
+    if (analyst) {
+      await page.locator('#lines').getByText(part, {exact: true}).waitFor();
+      if (type === 'OV') assert.equal(await page.locator('#sla').isVisible(), true);
+      if (type === 'OC') {
+        assert.equal(await page.locator('#warehouseTiming').isVisible(), false);
+        assert.deepEqual(await page.locator('#timeline strong').allTextContents(),
+          ['Fecha Triton confirmada en origen', 'Costeo informado']);
+      }
+    }
     else {
       assert.equal(await page.locator('#detailLines').isVisible(), false);
       assert.equal(await page.locator('#journey').isVisible(), false);
       assert.ok(!(await page.locator('#result').innerText()).includes(part));
+      if (type === 'OC') assert.match(await page.locator('#documentDates').innerText(), /03\/12\/2026.*07\/12\/2026/);
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
