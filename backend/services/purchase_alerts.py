@@ -231,10 +231,10 @@ def oc_format(oc):
     return 'approved_by_format' if digits == 5 else 'unknown'
 
 
-def _request_date(value, epoch):
+def excel_date(value, epoch=None):
     if type(value) in (int, float):
         try:
-            value = from_excel(value, epoch) if value > 0 else None
+            value = from_excel(value, epoch) if epoch is not None and value > 0 else None
         except (ValueError, OverflowError):
             return None
     if isinstance(value, datetime):
@@ -299,7 +299,7 @@ def read_cases(content, excluded_sheets):
                     rules.append(('PRELIMINAR', 'REGULARIZAR'))
                 if ov.upper().startswith('COT') and (oc or ip):
                     rules.append(('COT', 'GRAVE'))
-                request_date = _request_date(row[date_index], values.epoch) if date_index is not None and rules else None
+                request_date = excel_date(row[date_index], values.epoch) if date_index is not None and rules else None
                 for issue_type, severity in rules:
                     identity = _normalize_header(ip) if ip else 'OC:' + _normalize_header(oc)
                     history_identity = issue_type + '\x00' + identity

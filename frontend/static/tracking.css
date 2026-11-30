@@ -48,6 +48,7 @@ p{margin:0 0 12px}
 .section-heading p{margin:4px 0 0}
 .legend{max-width:240px;text-align:right}
 .timeline{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));list-style:none;margin:32px 0;padding:0}
+.timeline.documentary{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}
 .timeline li{position:relative;padding:28px 14px 0 0;border-top:2px solid var(--line);font-size:14px}
 .timeline li:before{content:"";position:absolute;left:0;top:-8px;width:14px;height:14px;background:white;border:2px solid #82979e;border-radius:50%}
 .timeline li.informed:before{border-color:var(--focus);background:#e4eff2}

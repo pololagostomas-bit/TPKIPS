@@ -26,6 +26,7 @@ Un corte inválido, vacío o con hojas faltantes conserva la última proyección
 - Búsqueda por referencia exacta. Las compras para stock no requieren OV. Los analistas pueden buscar el valor completo de la IP o de la BL.
 - Cantidades solicitadas, pendientes de origen, recibidas y estados parciales; hasta100 líneas por página, máximo2000 por documento. El exceso requiere revisión de Importaciones y no devuelve una muestra como si fuera todo.
 - Fechas del origen: solicitud, pedido, factura, recojo, Callao, estimada/confirmada Triton y costeo. La confirmada tiene prioridad como previsión, no demuestra recepción física.
+- Sin recepción verificada en WMS, el recorrido conecta las fechas disponibles de Importaciones. «Costeo informado» indica una fecha registrada y no acredita transferencia, ubicación ni recepción. El resumen muestra fechas Triton confirmada y de costeo cuando son comunes a todas las líneas.
 - Evidencia de recepción/ubicación y transferencia con vínculos documentales exactos. Un NP compartido o un cierre administrativo no certifica una atención completa.
 - SLA existente por atención, en calendario del WMS. No inicia antes de una recepción real. Estado de la fuente y marcas de actualización separados del momento de consulta.
 - Criterio de Alertas: `PRE` o más de cinco dígitos totales indica preliminar por regularizar. Exactamente cinco dígitos sin `PRE` muestra «Aprobada según formato». Esta clasificación no verifica SAP.

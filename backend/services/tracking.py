@@ -5,7 +5,7 @@ import json
 import math
 from datetime import datetime, timezone
 
-from backend.services.purchase_alerts import oc_format
+from backend.services.purchase_alerts import excel_date, oc_format
 from backend.services.reception import _cell_text, _find_column, _normalize_header, _row_value
 from backend.services.reception_projection import SHIPMENT_CTE, project_shipment
 from backend.services.reception_work import _timing
@@ -21,6 +21,7 @@ DATES = {'request': 'FECHA DE SOLICITUD DE IMP OV', 'order': 'FECHA DE PEDIDO',
          'invoice': 'FECHA DE FACTURA', 'pickup': 'FECHA RECOJO', 'callao': 'FECHA CALLAO',
          'estimated': 'FECHA TRITON ESTIMADA', 'confirmed': 'FECHA CONFIRMADA TRITON',
          'costing': 'FECHA COSTEO'}
+DOCUMENTARY_STAGES = {'costing': 'Costeo informado', 'confirmed': 'Fecha Triton confirmada en origen'}
 FIELDS = {'ov': ('OV', 'ORDEN DE VENTA', 'OV/ORDEN DE VENTA'), 'oc': ('ORDEN DE COMPRA',),
           'item': ('CODIGO',), 'bl': ('GUIA DE IMPORTACION',), 'description': ('DESCRIPCION',),
           'brand': ('MARCA',), 'requested_qty': ('CANTIDAD SOLICITADA',),
@@ -138,6 +139,10 @@ def _stage(line):
         if line['location']:
             return 'Ubicado'
         return 'Recibido'
+    if received is None:
+        for field, label in DOCUMENTARY_STAGES.items():
+            if line['dates'].get(field):
+                return label
     for field, label in [('callao', 'Callao informado'), ('pickup', 'Recojo informado'),
                          ('invoice', 'Factura informada'), ('order', 'Pedido informado')]:
         if line['dates'][field]:
@@ -314,6 +319,7 @@ def search(db, kind, number, offset=0, limit=50, *, details=True):
             line['warning'] = 'Datos por confirmar: vínculo de recepción ambiguo'
         line['approval'] = {'preliminary': 'Preliminar por regularizar',
                             'approved_by_format': 'Aprobada según formato'}.get(oc_format(line['oc']), 'Aprobación no verificada')
+        line['dates'] = {field: excel_date(value) for field, value in line['dates'].items()}
         line['stage'] = _stage(line)
         lines.append(line)
     if kind == 'OV' and 'orders' in tables and 'order_lines' in tables:
@@ -358,6 +364,14 @@ def search(db, kind, number, offset=0, limit=50, *, details=True):
               'Ingresado y costeado' if costed == total and not source.get('coverage_warning') else
               'Parcial' if partial or (received and received < total) else
               'Recibido' if received == total else 'Datos por confirmar')
+    stages = {line['stage'] for line in lines}
+    if status == 'Datos por confirmar' and len(stages) == 1 and stages.issubset(DOCUMENTARY_STAGES.values()):
+        status = next(iter(stages))
+    dates = {}
+    for field in ('confirmed', 'costing'):
+        values = {line['dates'].get(field) for line in lines}
+        if len(values) == 1 and None not in values:
+            dates[field] = values.pop()
     document = {'type': kind, 'number': number}
     if not details:
         if status == 'Datos por confirmar' and all(l['stage'] in {'Factura informada', 'Recojo informado', 'Callao informado'} for l in lines):
@@ -365,7 +379,7 @@ def search(db, kind, number, offset=0, limit=50, *, details=True):
         return {'document': document,
                 'source': {key: source.get(key) for key in ('loaded_at', 'cutoff_at', 'warning', 'coverage_warning',
                                                           'orders_updated_at', 'orders_warning')},
-                'summary': {'total': total, 'received': received, 'partially_received': partial, 'status': status}}
+                'summary': {'total': total, 'received': received, 'partially_received': partial, 'status': status, 'dates': dates}}
     return {'document': document, 'source': source,
-            'summary': {'total': total, 'received': received, 'partially_received': partial, 'located': located, 'transferred': transferred, 'status': status},
+            'summary': {'total': total, 'received': received, 'partially_received': partial, 'located': located, 'transferred': transferred, 'status': status, 'dates': dates},
             'lines': lines[offset:offset + limit], 'pagination': {'offset': offset, 'limit': limit, 'total': total}}

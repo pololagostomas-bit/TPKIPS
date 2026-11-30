@@ -23,7 +23,8 @@ def main():
             sheet.append(['OV','ORDEN DE COMPRA','CODIGO','GUIA DE IMPORTACION','DESCRIPCION','MARCA','CANTIDAD SOLICITADA','CANTIDAD FACTURADA','CANTIDAD PENDIENTE','PEDIDO TRITON','PEDIDO FABRICA','FECHA DE SOLICITUD DE IMP OV','FECHA DE PEDIDO','FECHA DE FACTURA','FECHA RECOJO','FECHA CALLAO','FECHA TRITON ESTIMADA','FECHA CONFIRMADA TRITON','FECHA COSTEO','N° FACTURA','MODO DE TRANSPORTE'])
             sheet.append(['OV-DEMO-0421','12345','REP-001','BL-DEMO-01','Kit de sellos hidráulicos','TRITON',10,10,0,'IP-DEMO-01','FAB-DEMO-01','2026-11-02','2026-11-04','2026-11-10','2026-11-12','2026-11-18','2026-11-20','2026-11-22',None,'FAC-DEMO-01','MARITIMO'])
             sheet.append(['OV-DEMO-0421','12345','REP-002','BL-DEMO-02','Bomba de dirección · entrega pendiente','TRITON',2,2,0,'IP-DEMO-02','FAB-DEMO-02','2026-11-02','2026-11-05','2026-11-15',None,None,'2026-12-04','2026-12-06'])
-            sheet.append(['STOCK','54321','REP-STOCK-03','','Filtro de mantenimiento','TRITON',15,0,15,'IP-DEMO-STOCK'])
+            sheet.append(['STOCK','54321','REP-STOCK-03','','Filtro de mantenimiento','TRITON',15,0,15,'IP-DEMO-STOCK',
+                          None,None,None,None,None,None,'2026-12-02','2026-12-03','2026-12-07'])
             sheet.append(['COT-DEMO-03','PRE-900001','','','Referencia documental en cotización','TRITON'])
             tracking.store_workbook(db,wb,'synthetic-importations.xlsx','2026-11-23T14:00:00-05:00');wb.close()
             db.execute("INSERT INTO reception_shipments(bl_awb,app_status,transport_type,created_at,updated_at) VALUES('BL-DEMO-01','ARRIBADO','MARITIMO','2026-11-19','2026-11-19')")

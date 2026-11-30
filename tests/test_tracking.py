@@ -74,6 +74,28 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(tracking.search(self.db, 'IP', 'IP-ONLY')['lines'][0]['item'], 'D')
         self.assertEqual(tracking.search(self.db, 'BL', 'BL-A')['lines'], [])
 
+    def test_documentary_costing_and_confirmed_dates_without_warehouse_evidence(self):
+        workbook = book([
+            ['DOC', '12345', 'P', 'BL', '', 1, 1, 0, '2026-04-17', '2026-04-14'],
+            ['DOC', '12345', 'Q', 'BL', '', 1, 1, 0, '17/04/2026'],
+            ['CONFIRMED', '67890', 'R', 'BL', '', 1, 1, 0, '2026-04-17'],
+            ['PLACEHOLDER', '23456', 'S', '', '', 1, None, None, 'pendiente'],
+        ])
+        for row, value in enumerate(('FECHA COSTEO', '2026-04-24', '24/04/2026', None, 'pendiente'), 1):
+            workbook.active.cell(row, len(HEADERS) + 1, value)
+        self.assertTrue(tracking.store_workbook(self.db, workbook, 'synthetic.xlsx'))
+        for details in (True, False):
+            summary = tracking.search(self.db, 'OV', 'DOC', details=details)['summary']
+            self.assertEqual(summary['status'], 'Costeo informado')
+            self.assertEqual(summary['dates'], {'confirmed': '2026-04-17', 'costing': '2026-04-24'})
+            self.assertEqual(summary['received'], 0)
+        result = tracking.search(self.db, 'OV', 'DOC')
+        self.assertTrue(all(l['sla'] is None and l['received_qty'] is None and not l['transferred'] for l in result['lines']))
+        self.assertEqual(tracking.search(self.db, 'OV', 'CONFIRMED')['summary']['status'], 'Fecha Triton confirmada en origen')
+        invalid = tracking.search(self.db, 'OV', 'PLACEHOLDER', details=False)['summary']
+        self.assertEqual(invalid['status'], 'Datos por confirmar')
+        self.assertEqual(invalid['dates'], {})
+
     def test_warehouse_exact_link_partials_and_duplicate_source(self):
         self.db.executescript("""CREATE TABLE reception_shipments(id INTEGER,bl_awb TEXT,app_status TEXT,location_text TEXT,transfer_assistant_checked INTEGER,first_arrival_at TEXT,transport_type TEXT,updated_at TEXT,condition_status TEXT);
             CREATE TABLE reception_lines(id INTEGER,shipment_id INTEGER,source_sheet TEXT,ov_number TEXT,oc_number TEXT,np_code TEXT,ip_reference TEXT,received_qty REAL,final_location TEXT,final_location_confirmed INTEGER);
@@ -84,7 +106,10 @@ class TrackingTests(unittest.TestCase):
             INSERT INTO reception_shipments VALUES(1,'BL','CERRADO','R1',1,NULL,'AEREO','2026-11-20','EN PROCESO');
             INSERT INTO reception_lines VALUES(1,1,'IMPORTACIONES','1','2','P','',3,'R1',1);
             INSERT INTO reception_lines VALUES(2,1,'IMPORTACIONES','9','9','Q','',99,'R1',1);""")
-        tracking.store_workbook(self.db, book([['1', '2', 'P', 'BL', 'partial', 10], ['1', '3', 'Q', 'BL', 'other', 10]]), 'first.xlsx')
+        workbook = book([['1', '2', 'P', 'BL', 'partial', 10], ['1', '3', 'Q', 'BL', 'other', 10]])
+        workbook.active.cell(1, len(HEADERS) + 1, 'FECHA COSTEO')
+        workbook.active.cell(2, len(HEADERS) + 1, '2026-11-19')
+        tracking.store_workbook(self.db, workbook, 'first.xlsx')
         self.assertIsNone(tracking.search(self.db, 'OV', '1')['lines'][0]['received_qty'])
         self.db.execute("INSERT INTO reception_receipts VALUES(1,1,'2026-11-20',1)")
         result = tracking.search(self.db, 'OV', '1')
@@ -125,7 +150,9 @@ class TrackingTests(unittest.TestCase):
         for column in ('ov_number', 'oc_number'):
             plan = self.db.execute(f'EXPLAIN QUERY PLAN SELECT * FROM reception_lines WHERE {column}=?', ('1',)).fetchall()
             self.assertTrue(any(f'tracking_reception_{column}' in row[3] for row in plan))
-        tracking.store_workbook(self.db, book([['1', '2', 'P', 'BL', 'duplicate', 10]] * 2), 'second.xlsx')
+        duplicate = book([['1', '2', 'P', 'BL', 'duplicate', 10]] * 2)
+        duplicate.active.cell(1, len(HEADERS) + 1, 'FECHA COSTEO')
+        tracking.store_workbook(self.db, duplicate, 'second.xlsx')
         result = tracking.search(self.db, 'OV', '1')
         self.assertIsNone(result['lines'][0]['received_qty'])
         self.assertTrue(result['lines'][0]['warning'])
