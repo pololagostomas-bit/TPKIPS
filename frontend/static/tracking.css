@@ -54,6 +54,8 @@ p{margin:0 0 12px}
 .timeline li.informed:before{border-color:var(--focus);background:#e4eff2}
 .timeline li.confirmed:before{border-color:var(--green);background:var(--green)}
 .timeline li.partial:before{border-color:#955208;background:#f9ddad}
+.timeline li.estimate:before{border-style:dashed;border-color:var(--focus)}
+#orderTimeline{margin-bottom:0}
 .timeline strong{display:block;font-size:15px;margin-bottom:9px}
 .timeline span{display:block;color:var(--muted);overflow-wrap:anywhere}
 .arrival{display:flex;justify-content:space-between;gap:24px;padding-top:22px;border-top:1px solid var(--line)}

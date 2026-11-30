@@ -187,6 +187,34 @@ def _order_code_aliases(db, order_rows, lines, tables):
     return aliases
 
 
+def _commercial_timeline(lines):
+    dates_by_step = defaultdict(list)
+    for line in lines:
+        dates = line['dates']
+        imported = max((dates[field] for field in ('invoice', 'pickup', 'callao') if dates.get(field)), default=None)
+        forecast = 'confirmed' if dates.get('confirmed') else 'estimated'
+        for field, value in [('request', dates.get('request')), ('order', dates.get('order')),
+                             ('imported', imported), (forecast, dates.get(forecast)), ('costing', dates.get('costing'))]:
+            if value:
+                dates_by_step[field].append(value)
+        if (line.get('received_qty') or 0) > 0:
+            started = (line.get('sla') or {}).get('work_started_at') or ''
+            dates_by_step['receipt'].append(excel_date(started[:10]))
+    timeline = []
+    for field, label, kind in [
+        ('request', 'Solicitud registrada', 'reported'), ('order', 'Compra en trámite', 'reported'),
+        ('imported', 'Importación informada', 'reported'), ('estimated', 'Fecha Triton estimada', 'estimate'),
+        ('confirmed', 'Fecha Triton confirmada en origen', 'estimate'),
+        ('receipt', 'Recepción registrada en WMS', 'receipt'), ('costing', 'Costeo informado', 'reported'),
+    ]:
+        evidence = dates_by_step[field]
+        if evidence:
+            known = [value for value in evidence if value]
+            timeline.append({'label': label, 'kind': kind, 'lines': len(evidence),
+                             'date_from': min(known, default=None), 'date_to': max(known, default=None)})
+    return timeline
+
+
 def search(db, kind, number, offset=0, limit=50, *, details=True):
     kind, number = str(kind).strip().upper(), _cell_text(number)
     number = ov_key(number) if kind == 'OV' else number.upper()
@@ -211,6 +239,8 @@ def search(db, kind, number, offset=0, limit=50, *, details=True):
         current = bool(counts[1])
         if current and counts[0] > counts[1]:
             source['coverage_warning'] = 'Hay líneas de cortes anteriores ausentes del corte actual; la cobertura completa del documento no está verificada'
+        elif counts[0] and not current:
+            source['warning'] = ' · '.join(filter(None, (source['warning'], 'El documento solo figura en cortes anteriores')))
         if (counts[1] if current else counts[0]) > MAX_DOCUMENT_LINES:
             raise ValueError('El documento excede el límite de líneas de Tracking; requiere revisión de Importaciones')
         rows = db.execute(f'SELECT * FROM tracking_lines WHERE {document_field}=? AND (?=0 OR present=1) ORDER BY sheet,source_row,identity', (number, int(current))).fetchall()
@@ -379,7 +409,8 @@ def search(db, kind, number, offset=0, limit=50, *, details=True):
         return {'document': document,
                 'source': {key: source.get(key) for key in ('loaded_at', 'cutoff_at', 'warning', 'coverage_warning',
                                                           'orders_updated_at', 'orders_warning')},
-                'summary': {'total': total, 'received': received, 'partially_received': partial, 'status': status, 'dates': dates}}
+                'summary': {'total': total, 'received': received, 'partially_received': partial, 'status': status,
+                            'dates': dates, 'timeline': _commercial_timeline(lines)}}
     return {'document': document, 'source': source,
             'summary': {'total': total, 'received': received, 'partially_received': partial, 'located': located, 'transferred': transferred, 'status': status, 'dates': dates},
             'lines': lines[offset:offset + limit], 'pagination': {'offset': offset, 'limit': limit, 'total': total}}

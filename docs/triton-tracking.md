@@ -6,7 +6,7 @@ Extensión del WMS QR en el mismo repositorio. No depende de Odoo ni del laborat
 
 El administrador asigna uno de dos perfiles a una cuenta personal desde **Usuarios y accesos**:
 
-- **Tracking · Comercial** busca por OV u OC y ve estado general y conteos de recepción. El perfil anterior `CONSULTA_TRACKING` conserva acceso con esta vista reducida.
+- **Tracking · Comercial** busca por OV u OC y ve una línea de tiempo del documento, el estado general y los conteos de recepción. Si las fechas difieren, muestra el rango y la cobertura por líneas. Las fechas previstas se distinguen de recepción registrada. El perfil anterior `CONSULTA_TRACKING` conserva esta vista.
 - **Tracking · Analista de Repuestos** busca por OV, OC, IP (Pedido Triton) o BL (guía), y ve repuestos, fechas, referencias, aprobación según formato y evidencia de almacén.
 
 Ambos perfiles son de solo consulta. Quien necesite conservar un perfil operativo debe usar una cuenta personal de consulta separada.

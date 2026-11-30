@@ -91,10 +91,31 @@ class TrackingTests(unittest.TestCase):
             self.assertEqual(summary['received'], 0)
         result = tracking.search(self.db, 'OV', 'DOC')
         self.assertTrue(all(l['sla'] is None and l['received_qty'] is None and not l['transferred'] for l in result['lines']))
+        commercial = tracking.search(self.db, 'OV', 'DOC', details=False)['summary']
+        self.assertEqual([(step['label'], step['date_from'], step['lines']) for step in commercial['timeline']], [
+            ('Fecha Triton confirmada en origen', '2026-04-17', 2), ('Costeo informado', '2026-04-24', 2),
+        ])
         self.assertEqual(tracking.search(self.db, 'OV', 'CONFIRMED')['summary']['status'], 'Fecha Triton confirmada en origen')
         invalid = tracking.search(self.db, 'OV', 'PLACEHOLDER', details=False)['summary']
         self.assertEqual(invalid['status'], 'Datos por confirmar')
         self.assertEqual(invalid['dates'], {})
+
+    def test_commercial_timeline_reports_ranges_and_partial_coverage(self):
+        workbook = book([
+            ['MIXED', '12345', 'P', 'BL', '', 1, 1, 0, '2026-04-17', '2026-04-14', '2026-04-01'],
+            ['MIXED', '12345', 'Q', 'BL', '', 1, 1, 0, None, '2026-04-20', '2026-04-03'],
+            ['MIXED', '12345', 'R', 'BL', '', 1, 1, 0],
+        ])
+        self.assertTrue(tracking.store_workbook(self.db, workbook, 'synthetic.xlsx'))
+        result = tracking.search(self.db, 'OV', 'MIXED', limit=1, details=False)
+        self.assertNotIn('lines', result)
+        steps = result['summary']['timeline']
+        self.assertEqual(steps[0], {'label':'Compra en trámite', 'kind':'reported', 'lines':2,
+                                    'date_from':'2026-04-01', 'date_to':'2026-04-03'})
+        self.assertEqual([step['label'] for step in steps[1:]],
+                         ['Fecha Triton estimada', 'Fecha Triton confirmada en origen'])
+        self.assertEqual(steps[1]['date_from'], '2026-04-20')
+        self.assertTrue(all(step['lines'] == 1 for step in steps[1:]))
 
     def test_warehouse_exact_link_partials_and_duplicate_source(self):
         self.db.executescript("""CREATE TABLE reception_shipments(id INTEGER,bl_awb TEXT,app_status TEXT,location_text TEXT,transfer_assistant_checked INTEGER,first_arrival_at TEXT,transport_type TEXT,updated_at TEXT,condition_status TEXT);
@@ -117,6 +138,9 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(result['summary']['transferred'], 0)
         self.assertEqual(result['summary']['received'], 0)
         self.assertEqual(result['summary']['partially_received'], 1)
+        commercial = tracking.search(self.db, 'OV', '1', details=False)['summary']
+        receipt = next(step for step in commercial['timeline'] if step['kind'] == 'receipt')
+        self.assertEqual((receipt['lines'], receipt['date_from']), (1, '2026-11-20'))
         self.assertEqual(result['lines'][0]['sla']['sla_hours'], 72)
         self.assertEqual(tracking.search(self.db, 'BL', 'bl')['lines'][0]['received_qty'], 3)
         self.assertIsNone(result['lines'][1]['received_qty'])
@@ -224,6 +248,7 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(result['pagination']['total'], 2)
         self.assertTrue(result['lines'][0]['warning'])
         self.assertLessEqual(sum(s.lstrip().upper().startswith(('SELECT', 'WITH')) for s in statements), 6)
+        self.assertIn('solo figura en cortes anteriores', tracking.search(self.db, 'OV', '1', details=False)['source']['warning'])
         plan = self.db.execute('EXPLAIN QUERY PLAN SELECT * FROM tracking_lines WHERE ov=?', ('1',)).fetchall()
         self.assertTrue(any('tracking_ov' in row[3] for row in plan))
         with self.assertRaises(ValueError):
