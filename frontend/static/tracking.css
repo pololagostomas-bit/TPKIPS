@@ -23,7 +23,6 @@ main{max-width:1120px;margin:auto;padding:44px 0 70px}
 .intro{max-width:760px;margin-bottom:28px}
 .eyebrow{font-size:12px;letter-spacing:.09em;font-weight:700;color:var(--muted);margin:0 0 8px}
 .intro h1{font-size:clamp(28px,3.5vw,40px);line-height:1.2;letter-spacing:-.035em;margin:0 0 14px}
-.intro>p:last-child{color:var(--muted);margin:0}
 h2,h3,p{overflow-wrap:anywhere}
 h2{font-size:27px;line-height:1.25;margin:0 0 8px}
 h3{font-size:20px;margin:0}
@@ -36,13 +35,10 @@ p{margin:0 0 12px}
 .search{display:flex;gap:16px;align-items:end;background:white;border:1px solid #a4b4b7;border-radius:6px;padding:22px}
 .search>label:first-child{flex:0 0 230px}
 .number{flex:1}
-.search+ .hint{margin:12px 0 40px}
+#result{margin-top:36px}
 .result-heading,.section-heading{display:flex;align-items:start;justify-content:space-between;gap:20px}
 .result-heading{margin-bottom:20px}
 .status{border:1px solid #adbec2;background:#e8eff0;border-radius:4px;padding:7px 12px;font-size:14px;font-weight:700;white-space:normal}
-.summary{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--line);margin:24px 0 32px;padding:22px 0;gap:18px}
-.summary span{display:block;color:var(--muted);font-size:14px}
-.summary strong{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
 .journey{background:white;border:1px solid var(--line);border-radius:6px;padding:24px;margin-bottom:36px}
 .section-heading{margin-bottom:22px}
 .section-heading p{margin:4px 0 0}
@@ -66,7 +62,9 @@ p{margin:0 0 12px}
 .arrival{display:flex;justify-content:space-between;gap:24px;padding-top:22px;border-top:1px solid var(--line)}
 #eta{font-size:20px;font-weight:600;margin:4px 0 0}
 #sla{font-size:14px;max-width:330px;color:var(--muted)}
-.references{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:24px 0 0}
+.reference-details{border-top:1px solid var(--line);margin-top:16px}
+.reference-details summary{cursor:pointer;min-height:44px;padding:10px 0;font-size:14px;font-weight:600}
+.references{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:8px 0 0}
 .references dt{color:var(--muted);font-size:13px}
 .references dd{margin:3px 0 0;overflow-wrap:anywhere;font-weight:600;font-size:14px}
 table{border-collapse:collapse;width:100%;background:white;font-size:14px}
@@ -77,8 +75,9 @@ td button{font-size:14px;min-width:90px;padding:8px 12px}
 td strong{overflow-wrap:anywhere}
 tr.selected{background:#fff7e9}
 td{overflow-wrap:anywhere}
-.sku-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;list-style:none;padding:0;margin:0}
-.sku-list li{background:white;border:1px solid var(--line);border-radius:4px;padding:10px 14px;font-weight:600;overflow-wrap:anywhere}
+.sku-code,td.billed{font-weight:700}
+.billed{text-align:right;font-variant-numeric:tabular-nums}
+td.billed{font-size:16px}
 .pagination{display:flex;flex-wrap:wrap;align-items:center;justify-content:end;gap:12px;margin-top:18px}
 .pagination p{margin:0}
 footer{border-top:1px solid var(--line);padding:24px max(24px,calc((100vw - 1120px)/2));font-size:14px;font-weight:600;background:white}
@@ -101,8 +100,7 @@ main{margin:0;padding:28px 16px 48px}
 .search{display:grid;padding:18px;gap:16px}
 .search>label:first-child{flex:auto}
 .search button{width:100%}
-.search+.hint{margin-bottom:28px}
-.summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#result{margin-top:28px}
 .result-heading,.section-heading,.arrival{display:block}
 .status{display:inline-block;margin-top:8px}
 .journey{padding:20px 16px}
@@ -122,6 +120,11 @@ thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
 tr{border:1px solid var(--line);border-radius:5px;margin-bottom:14px;padding:12px}
 td{border:0;padding:8px 4px}
 td:before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+.sku-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+.sku-table td{padding:2px 0}
+.sku-table td:nth-child(2){grid-area:2 / 1;color:var(--muted)}
+.sku-table td:nth-child(2):before{content:none}
+.sku-table td.billed{grid-area:1 / 2 / span 2}
 td button{width:100%}
 .access{padding:22px}
 .pagination{justify-content:space-between}

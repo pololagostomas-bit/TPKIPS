@@ -84,12 +84,16 @@
   }
   function references(line) {
     const items = [
-      ['OV / cotización', reference(line.ov, 'OV')], ['OC / preliminar', reference(line.oc, 'OC')],
-      ['Aprobación de OC', line.approval || 'Sin verificación'], ['Pedido Triton', line.triton_order || 'Sin dato'],
-      ['Pedido de fábrica', line.factory_order || 'Sin dato'], ['Factura', line.invoice || 'Sin dato'],
-      ['BL / guía', line.bl || 'Todavía sin BL'], ['Ubicación confirmada', line.location || 'Sin ubicación'],
-      ['Triton estimada', date(line.dates?.estimated)], ['Triton confirmada', date(line.dates?.confirmed)]
-    ];
+      ['OV / cotización', line.ov && reference(line.ov, 'OV')],
+      ['OC / preliminar', line.oc && `${reference(line.oc, 'OC')} · ${line.approval}`],
+      ['Pedido Triton', line.triton_order], ['Pedido de fábrica', line.factory_order],
+      ['Factura', line.invoice], ['BL / guía', line.bl], ['Ubicación confirmada', line.location],
+      ['Triton estimada', line.dates?.estimated && date(line.dates.estimated)],
+      ['Triton confirmada', line.dates?.confirmed && date(line.dates.confirmed)],
+      ['Pendiente de origen', line.pending_qty > 0 && quantity(line.pending_qty)]
+    ].filter(([, value]) => value);
+    $('referenceDetails').hidden = !items.length;
+    $('referenceDetails').open = false;
     $('references').replaceChildren(...items.map(([label, value]) => {
       const wrapper = node('div'); wrapper.append(node('dt', '', label), node('dd', '', value)); return wrapper;
     }));
@@ -128,10 +132,10 @@
       line.transferred ? 'Transferencia confirmada en WMS' : 'Transferencia por confirmar'].filter(Boolean).join(' · ');
     const steps = warehouse ? [
       ['Solicitud', date(dates.request), recorded(dates.request)],
-      ['Compra', line.oc ? `${reference(line.oc, 'OC')} · ${line.approval}` : 'OC pendiente', recorded(line.oc)],
-      ['Fábrica', `${line.factory_order || 'Pedido sin confirmar'} · ${date(dates.order)}`, recorded(line.factory_order || dates.order)],
-      ['Importación', [line.bl ? `BL ${line.bl}` : 'BL pendiente', dates.invoice && `Factura: ${date(dates.invoice)}`, dates.pickup && `Recojo: ${date(dates.pickup)}`, dates.callao && `Callao informado: ${date(dates.callao)}`].filter(Boolean).join(' · '), recorded(line.bl || dates.invoice || dates.pickup || dates.callao)],
-      ['Recepción', received ? `${quantity(line.received_qty)} de ${quantity(line.requested_qty)}` : 'Sin recepción confirmada', complete ? 'confirmed' : received ? 'partial' : 'pending'],
+      ['Compra', line.oc ? line.approval : 'OC pendiente', recorded(line.oc)],
+      ['Fábrica', dates.order ? date(dates.order) : line.factory_order ? 'Pedido registrado' : 'Pedido sin confirmar', recorded(line.factory_order || dates.order)],
+      ['Importación', [dates.invoice && `Factura: ${date(dates.invoice)}`, dates.pickup && `Recojo: ${date(dates.pickup)}`, dates.callao && `Callao: ${date(dates.callao)}`].filter(Boolean).join(' · ') || (line.bl ? 'Guía registrada' : 'Sin novedades'), recorded(line.bl || dates.invoice || dates.pickup || dates.callao)],
+      ['Recepción', received ? `${quantity(line.received_qty)} recibidas` : 'Sin recepción confirmada', complete ? 'confirmed' : received ? 'partial' : 'pending'],
       ['Ubicación', line.location || 'Pendiente de ubicación', line.location && complete ? 'confirmed' : recorded(line.location)],
       ['Costeo / transferencia', costing, closed ? 'confirmed' : recorded(dates.costing)]
     ] : [
@@ -170,12 +174,23 @@
       return [step.label, period, marker, partial ? `${quantity(step.lines)} de ${quantity(summary.total)} líneas` : ''];
     }));
   }
+  function tableCell(label, value, className = '') {
+    const cell = node('td', className, value);
+    cell.dataset.label = label;
+    return cell;
+  }
   function renderSkus(summary, details) {
     const skus = summary.skus;
     $('commercialSkus').hidden = details || !summary.total || !skus;
-    $('skuList').replaceChildren(...(skus?.items || []).map(sku => node('li', '', sku)));
+    $('skuList').replaceChildren(...(skus?.items || []).map(item => {
+      const row = node('tr');
+      row.append(tableCell('SKU', item.sku, 'sku-code'), tableCell('Descripción', item.description || 'Sin descripción'),
+        tableCell('Cantidad facturada', item.invoiced_qty == null ? 'Por confirmar' : quantity(item.invoiced_qty), 'billed'));
+      return row;
+    }));
     $('skuCount').textContent = skus?.total ? `${quantity(skus.total)} SKU únicos` : '';
     $('skuEmpty').hidden = !!skus?.items.length;
+    $('skuTable').hidden = !skus?.items.length;
   }
   function render(data) {
     state.data = data;
@@ -184,15 +199,10 @@
     $('documentTitle').textContent = `${data.document.type} ${reference(data.document.number, data.document.type)}`;
     $('documentStatus').textContent = summary.status;
     renderOrderJourney(summary, details);
-    $('sourceDate').textContent = `Corte de Importaciones: ${source.cutoff_at ? stamp(source.cutoff_at) : 'sin fecha de origen'}. Importado al WMS: ${stamp(source.loaded_at)}.` + (source.orders_updated_at ? ` OV actualizada: ${stamp(source.orders_updated_at)}.` : '');
+    $('sourceDate').textContent = source.cutoff_at ? `Corte: ${stamp(source.cutoff_at)}`
+      : source.loaded_at ? `Importado: ${stamp(source.loaded_at)}` : 'Sin corte de Importaciones';
     const warnings = [source.warning, source.orders_warning, source.coverage_warning].filter(Boolean);
     $('sourceWarning').hidden = !warnings.length; $('sourceWarning').textContent = warnings.join(' · ');
-    const metrics = [['Líneas del documento', summary.total], ['Recepción completa', summary.received]];
-    if (details) metrics.push(['Ubicación completa', summary.located], ['Atención completada', summary.transferred]);
-    else metrics.push(['Recepción parcial', summary.partially_received]);
-    $('summary').replaceChildren(...metrics.map(([label, value]) => {
-      const div = node('div'); div.append(node('strong', '', quantity(value)), node('span', '', label)); return div;
-    }));
     $('detailLines').hidden = !details || !summary.total;
     $('noResults').hidden = !!summary.total;
     $('journey').hidden = !details || !data.lines.length;
@@ -212,12 +222,11 @@
     for (const [index, line] of data.lines.entries()) {
       const row = node('tr');
       function cell(label, primary, secondary) {
-        const td = node('td'); td.dataset.label = label; td.append(node('strong', '', primary));
+        const td = tableCell(label); td.append(node('strong', '', primary));
         if (secondary) td.append(node('p', '', secondary)); row.append(td); return td;
       }
-      cell('SKU / repuesto', line.item || 'Referencia documental', line.description || line.brand || 'Sin detalle de repuesto');
-      cell('OC / BL', reference(line.oc, 'OC'), line.bl ? `BL ${line.bl}` : 'Sin BL asociada');
-      cell('Cantidades', `Solicitado: ${quantity(line.requested_qty)}`, `Recibido: ${quantity(line.received_qty)} · Pendiente de origen: ${quantity(line.pending_qty)}`);
+      cell('SKU / descripción', line.item || 'Referencia documental', line.description || 'Sin descripción');
+      row.append(tableCell('Cantidad facturada', quantity(line.invoiced_qty), 'billed'));
       cell('Situación', line.stage, line.warning || '');
       const td = cell('Recorrido', ''); const button = node('button', 'quiet', 'Ver recorrido');
       button.type = 'button'; button.setAttribute('aria-label', 'Ver recorrido de ' + (line.item || 'referencia documental'));

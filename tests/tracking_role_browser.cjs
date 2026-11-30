@@ -48,8 +48,14 @@ async function verifyTracking(context, username, route, analyst) {
     if (analyst) {
       assert.equal(await page.locator('#orderJourney').isVisible(), false);
       await page.locator('#lines').getByText(part, {exact: true}).waitFor();
+      assert.equal(await page.locator('#lines tr').filter({hasText:part}).locator('.billed').textContent(),
+        part === 'REP-001' ? '7' : part === 'REP-002' ? '2' : '0');
       if (type === 'OV') {
         assert.equal(await page.locator('#sla').isVisible(), true);
+        assert.match(await page.locator('#timeline [aria-current=step]').innerText(), /3 recibidas/);
+        assert.equal(await page.getByText('BL-DEMO-01', {exact:true}).isVisible(), false);
+        await page.locator('#referenceDetails summary').click();
+        assert.equal(await page.getByText('BL-DEMO-01', {exact:true}).isVisible(), true);
         assert.match(await page.locator('#timeline [aria-current=step]').innerText(), /Último hito · Parcial.*Recepción/s);
         await page.getByRole('button', {name:'Ver recorrido de REP-002'}).click();
         assert.equal(await page.locator('#journeyTitle').evaluate(el => el === document.activeElement), true);
@@ -66,6 +72,9 @@ async function verifyTracking(context, username, route, analyst) {
       assert.equal(await page.locator('#detailLines').isVisible(), false);
       assert.equal(await page.locator('#journey').isVisible(), false);
       assert.equal(await page.locator('#skuList').getByText(part, {exact:true}).isVisible(), true);
+      const sku = page.locator('#skuList tr').filter({hasText:part});
+      assert.match(await sku.innerText(), type === 'OV' ? /Kit de sellos/ : /Filtro de mantenimiento/);
+      assert.equal(await sku.locator('.billed').textContent(), type === 'OV' ? '7' : '0');
       assert.ok(!(await page.locator('#result').innerText()).includes('BL-DEMO'));
       assert.equal(await page.locator('#orderJourney').isVisible(), true);
       const timeline = page.locator('#orderTimeline');
@@ -87,10 +96,11 @@ async function verifyTracking(context, username, route, analyst) {
     await page.locator('#searchForm [name=number]').fill('64321');
     await page.getByRole('button', {name:'Consultar', exact:true}).click();
     await page.locator('#skuList').getByText('SKU-PAGE-050', {exact:true}).waitFor();
-    assert.equal(await page.locator('#skuList li').count(), 50);
+    assert.equal(await page.locator('#skuList tr').count(), 50);
+    assert.equal(await page.locator('#skuList tr').first().locator('.billed').textContent(), 'Por confirmar');
     await page.getByRole('button', {name:'Siguiente', exact:true}).click();
     await page.locator('#skuList').getByText('SKU-PAGE-051', {exact:true}).waitFor();
-    assert.equal(await page.locator('#skuList li').count(), 1);
+    assert.equal(await page.locator('#skuList tr').count(), 1);
     await page.getByRole('button', {name:'Anterior', exact:true}).click();
     await page.locator('#skuList').getByText('SKU-PAGE-001', {exact:true}).waitFor();
   }

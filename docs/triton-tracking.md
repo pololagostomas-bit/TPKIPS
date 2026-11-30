@@ -6,7 +6,7 @@ Extensión del WMS QR en el mismo repositorio. No depende de Odoo ni del laborat
 
 El administrador asigna uno de dos perfiles a una cuenta personal desde **Usuarios y accesos**:
 
-- **Tracking · Comercial** busca por OV u OC y ve el estado general, los conteos de recepción, una línea de tiempo y la lista paginada de códigos SKU únicos. Si las fechas difieren, muestra el rango y la cobertura por líneas. El perfil anterior `CONSULTA_TRACKING` conserva esta vista.
+- **Tracking · Comercial** busca por OV u OC y ve el estado general, el recorrido y una lista paginada de SKU con descripción y cantidad facturada. Si las fechas difieren, el recorrido muestra el rango y la cobertura. El perfil anterior `CONSULTA_TRACKING` conserva esta vista.
 - **Tracking · Analista de Repuestos** busca por OV, OC, IP (Pedido Triton) o BL (guía), y ve repuestos, fechas, referencias, aprobación según formato y evidencia de almacén.
 
 Ambos perfiles son de solo consulta. Quien necesite conservar un perfil operativo debe usar una cuenta personal de consulta separada.
@@ -24,7 +24,7 @@ Un corte inválido, vacío o con hojas faltantes conserva la última proyección
 ## Qué muestra
 
 - Búsqueda por referencia exacta. Las compras para stock no requieren OV. Los analistas pueden buscar el valor completo de la IP o de la BL.
-- Cantidades solicitadas, pendientes de origen, recibidas y estados parciales; hasta100 líneas por página, máximo2000 por documento. El exceso requiere revisión de Importaciones y no devuelve una muestra como si fuera todo.
+- La tabla prioriza la cantidad facturada de Importaciones. Comercial consolida por SKU y muestra «Por confirmar» si falta alguna cantidad o se repite una referencia de facturación positiva. Un cero informado se mantiene como cero. Analista ve la facturada por línea y abre los datos de compra y almacén desde el recorrido. La consulta admite hasta 100 filas por página y 2.000 líneas por documento.
 - Fechas del origen: solicitud, pedido, factura, recojo, Callao, estimada/confirmada Triton y costeo. La confirmada tiene prioridad como previsión, no demuestra recepción física.
 - Sin recepción verificada en WMS, el recorrido conecta las fechas disponibles de Importaciones. «Costeo informado» indica una fecha registrada y no acredita transferencia, ubicación ni recepción. El resumen muestra fechas Triton confirmada y de costeo cuando son comunes a todas las líneas.
 - Evidencia de recepción/ubicación y transferencia con vínculos documentales exactos. Un NP compartido o un cierre administrativo no certifica una atención completa.

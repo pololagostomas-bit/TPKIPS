@@ -119,14 +119,24 @@ class TrackingTests(unittest.TestCase):
 
     def test_commercial_sku_page_uses_unique_codes_without_line_details(self):
         workbook = book([
-            ['SKU-OV', '12345', 'B-002', 'BL-1'], ['SKU-OV', '12345', 'A-001', 'BL-1'],
-            ['SKU-OV', '12345', 'A-001', 'BL-2'], ['SKU-OV', '12345', '', ''],
+            ['SKU-OV', '12345', 'B-002', 'BL-1', 'Filtro', 8, 0],
+            ['SKU-OV', '12345', 'A-001', 'BL-1', 'Sello', 12, 2],
+            ['SKU-OV', '12345', 'A-001', 'BL-2', 'Sello', 12, 3],
+            ['SKU-OV', '12345', 'C-003', 'BL-1', 'Bomba', 5],
+            ['SKU-OV', '12345', 'D-004', 'BL-3', 'Manguera', 9, 4],
+            ['SKU-OV', '12345', 'D-004', 'BL-3', 'Manguera', 9, 4],
+            ['SKU-OV', '12345', '', ''],
         ])
         self.assertTrue(tracking.store_workbook(self.db, workbook, 'synthetic.xlsx'))
         result = tracking.search(self.db, 'OV', 'SKU-OV', offset=1, limit=1, details=False)
-        self.assertEqual(result['summary']['skus'], {'items':['B-002'], 'offset':1, 'limit':1, 'total':2})
+        self.assertEqual(result['summary']['skus'], {
+            'items':[{'sku':'B-002', 'description':'Filtro', 'invoiced_qty':0}], 'offset':1, 'limit':1, 'total':4,
+        })
         self.assertNotIn('lines', result)
-        self.assertEqual(result['summary']['total'], 4)
+        self.assertEqual(result['summary']['total'], 7)
+        all_skus = tracking.search(self.db, 'OV', 'SKU-OV', details=False)['summary']['skus']['items']
+        self.assertEqual([(row['sku'], row['invoiced_qty']) for row in all_skus],
+                         [('A-001', 5), ('B-002', 0), ('C-003', None), ('D-004', None)])
 
     def test_warehouse_exact_link_partials_and_duplicate_source(self):
         self.db.executescript("""CREATE TABLE reception_shipments(id INTEGER,bl_awb TEXT,app_status TEXT,location_text TEXT,transfer_assistant_checked INTEGER,first_arrival_at TEXT,transport_type TEXT,updated_at TEXT,condition_status TEXT);
