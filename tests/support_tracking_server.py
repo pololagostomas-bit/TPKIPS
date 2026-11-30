@@ -26,6 +26,8 @@ def main():
             sheet.append(['STOCK','54321','REP-STOCK-03','','Filtro de mantenimiento','TRITON',15,0,15,'IP-DEMO-STOCK',
                           None,None,None,None,None,None,'2026-12-02','2026-12-03','2026-12-07'])
             sheet.append(['COT-DEMO-03','PRE-900001','','','Referencia documental en cotización','TRITON'])
+            for i in range(1, 52):
+                sheet.append(['STOCK', '64321', f'SKU-PAGE-{i:03d}'])
             tracking.store_workbook(db,wb,'synthetic-importations.xlsx','2026-11-23T14:00:00-05:00');wb.close()
             db.execute("INSERT INTO reception_shipments(bl_awb,app_status,transport_type,created_at,updated_at) VALUES('BL-DEMO-01','ARRIBADO','MARITIMO','2026-11-19','2026-11-19')")
             sid=db.execute("SELECT id FROM reception_shipments WHERE bl_awb='BL-DEMO-01'").fetchone()[0]

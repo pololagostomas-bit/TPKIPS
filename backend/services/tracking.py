@@ -404,13 +404,16 @@ def search(db, kind, number, offset=0, limit=50, *, details=True):
             dates[field] = values.pop()
     document = {'type': kind, 'number': number}
     if not details:
+        skus = sorted({line['item'] for line in lines if line['item']})
         if status == 'Datos por confirmar' and all(l['stage'] in {'Factura informada', 'Recojo informado', 'Callao informado'} for l in lines):
             status = 'Importación informada'
         return {'document': document,
                 'source': {key: source.get(key) for key in ('loaded_at', 'cutoff_at', 'warning', 'coverage_warning',
                                                           'orders_updated_at', 'orders_warning')},
                 'summary': {'total': total, 'received': received, 'partially_received': partial, 'status': status,
-                            'dates': dates, 'timeline': _commercial_timeline(lines)}}
+                            'dates': dates, 'timeline': _commercial_timeline(lines),
+                            'skus': {'items': skus[offset:offset + limit], 'offset': offset,
+                                     'limit': limit, 'total': len(skus)}}}
     return {'document': document, 'source': source,
             'summary': {'total': total, 'received': received, 'partially_received': partial, 'located': located, 'transferred': transferred, 'status': status, 'dates': dates},
             'lines': lines[offset:offset + limit], 'pagination': {'offset': offset, 'limit': limit, 'total': total}}

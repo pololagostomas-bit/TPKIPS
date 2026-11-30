@@ -117,6 +117,17 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(steps[1]['date_from'], '2026-04-20')
         self.assertTrue(all(step['lines'] == 1 for step in steps[1:]))
 
+    def test_commercial_sku_page_uses_unique_codes_without_line_details(self):
+        workbook = book([
+            ['SKU-OV', '12345', 'B-002', 'BL-1'], ['SKU-OV', '12345', 'A-001', 'BL-1'],
+            ['SKU-OV', '12345', 'A-001', 'BL-2'], ['SKU-OV', '12345', '', ''],
+        ])
+        self.assertTrue(tracking.store_workbook(self.db, workbook, 'synthetic.xlsx'))
+        result = tracking.search(self.db, 'OV', 'SKU-OV', offset=1, limit=1, details=False)
+        self.assertEqual(result['summary']['skus'], {'items':['B-002'], 'offset':1, 'limit':1, 'total':2})
+        self.assertNotIn('lines', result)
+        self.assertEqual(result['summary']['total'], 4)
+
     def test_warehouse_exact_link_partials_and_duplicate_source(self):
         self.db.executescript("""CREATE TABLE reception_shipments(id INTEGER,bl_awb TEXT,app_status TEXT,location_text TEXT,transfer_assistant_checked INTEGER,first_arrival_at TEXT,transport_type TEXT,updated_at TEXT,condition_status TEXT);
             CREATE TABLE reception_lines(id INTEGER,shipment_id INTEGER,source_sheet TEXT,ov_number TEXT,oc_number TEXT,np_code TEXT,ip_reference TEXT,received_qty REAL,final_location TEXT,final_location_confirmed INTEGER);

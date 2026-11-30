@@ -40,16 +40,21 @@
       </section>
       <div id="summary" class="summary"></div>
       <section id="journey" class="journey" aria-labelledby="journeyTitle">
-        <div class="section-heading"><div><h3 id="journeyTitle">Recorrido del repuesto</h3><p id="journeyItem"></p></div><p id="journeyLegend" class="legend"></p></div>
-        <ol id="timeline" class="timeline"></ol>
+        <div class="section-heading"><div><h3 id="journeyTitle" tabindex="-1">Recorrido del repuesto</h3><p id="journeyItem"></p></div><p id="journeyLegend" class="legend"></p></div>
+        <ol id="timeline" class="timeline" role="list"></ol>
         <div id="warehouseTiming" class="arrival" hidden><div><span class="eyebrow">PREVISIÓN TRITON · REPUESTO SELECCIONADO</span><p id="eta"></p></div><p id="sla"></p></div>
         <p id="lineWarning" class="warning" hidden></p>
         <dl id="references" class="references"></dl>
       </section>
-      <section id="detailLines" aria-labelledby="linesTitle" hidden><div class="section-heading"><h3 id="linesTitle">Repuestos y embarques</h3><p id="pageInfo" class="hint"></p></div>
-        <table><caption class="sr-only">Detalle de las líneas del documento consultado</caption><thead><tr><th scope="col">Repuesto</th><th scope="col">OC / BL</th><th scope="col">Cantidades</th><th scope="col">Situación</th><th scope="col">Recorrido</th></tr></thead><tbody id="lines"></tbody></table>
-        <nav class="pagination" aria-label="Páginas de repuestos"><button id="previous" class="quiet" type="button">Anterior</button><button id="next" class="quiet" type="button">Siguiente</button></nav>
+      <section id="commercialSkus" aria-labelledby="skuTitle" hidden>
+        <div class="section-heading"><h3 id="skuTitle">SKU del documento</h3><p id="skuCount" class="hint"></p></div>
+        <ul id="skuList" class="sku-list" role="list"></ul>
+        <p id="skuEmpty" class="hint" hidden>Todavía no hay códigos de repuesto registrados.</p>
       </section>
+      <section id="detailLines" aria-labelledby="linesTitle" hidden><div class="section-heading"><h3 id="linesTitle">Repuestos y embarques</h3></div>
+        <table><caption class="sr-only">Detalle de las líneas del documento consultado</caption><thead><tr><th scope="col">SKU / repuesto</th><th scope="col">OC / BL</th><th scope="col">Cantidades</th><th scope="col">Situación</th><th scope="col">Recorrido</th></tr></thead><tbody id="lines"></tbody></table>
+      </section>
+      <nav id="pagination" class="pagination" aria-label="Páginas del resultado" hidden><p id="pageInfo" class="hint"></p><button id="previous" class="quiet" type="button">Anterior</button><button id="next" class="quiet" type="button">Siguiente</button></nav>
     </section>
   </section>
 </main>
