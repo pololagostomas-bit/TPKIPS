@@ -51,7 +51,7 @@
   function clear() {
     state.controller?.abort(); state.serial++; state.data = null;
     $('searchButton').disabled = false; $('result').hidden = true;
-    for (const id of ['lines', 'timeline', 'references', 'orderTimeline', 'journeyItem', 'lineWarning', 'eta', 'sla']) $(id).replaceChildren();
+    for (const id of ['lines', 'timeline', 'references', 'orderTimeline', 'skuList', 'journeyItem', 'lineWarning', 'eta', 'sla']) $(id).replaceChildren();
   }
   function access() {
     clear(); $('workspace').hidden = true; $('passwordChange').hidden = true; $('access').hidden = false;
@@ -94,6 +94,25 @@
       const wrapper = node('div'); wrapper.append(node('dt', '', label), node('dd', '', value)); return wrapper;
     }));
   }
+  function lastRecorded(steps) {
+    for (let index = steps.length - 1; index >= 0; index--) {
+      if (steps[index][2] !== 'estimate' && steps[index][2] !== 'pending') return index;
+    }
+    return -1;
+  }
+  function renderTimeline(id, steps, current = lastRecorded(steps)) {
+    const labels = {informed: 'Informado', estimate: 'Previsión', confirmed: 'Verificado', partial: 'Parcial', pending: 'Pendiente'};
+    $(id).hidden = !steps.length;
+    $(id).replaceChildren(...steps.map(([label, detail, status, coverage], index) => {
+      const currentStep = index === current;
+      const row = node('li', status + (currentStep ? ' current' : ''));
+      if (currentStep) row.setAttribute('aria-current', 'step');
+      row.append(node('span', 'step-state', (currentStep ? 'Último hito · ' : '') + labels[status]),
+        node('strong', '', label), node('span', '', detail));
+      if (coverage) row.append(node('span', '', coverage));
+      return row;
+    }));
+  }
   function journey(index) {
     const line = state.data.lines[index], dates = line.dates || {};
     $('journey').hidden = false;
@@ -103,26 +122,31 @@
     $('warehouseTiming').hidden = !warehouse;
     const received = (line.received_qty || 0) > 0;
     const complete = received && line.requested_qty != null && line.requested_qty > 0 && line.received_qty >= line.requested_qty;
+    const closed = line.transferred || line.costed;
+    const recorded = value => value ? 'informed' : 'pending';
+    const costing = [dates.costing && `Costeo informado: ${date(dates.costing)}`, line.costed && 'Costeo verificado en WMS',
+      line.transferred ? 'Transferencia confirmada en WMS' : 'Transferencia por confirmar'].filter(Boolean).join(' · ');
     const steps = warehouse ? [
-      ['Solicitud', date(dates.request), !!dates.request, false],
-      ['Compra', line.oc ? `${reference(line.oc, 'OC')} · ${line.approval}` : 'OC pendiente', !!line.oc, false],
-      ['Fábrica', `${line.factory_order || 'Pedido sin confirmar'} · ${date(dates.order)}`, !!(line.factory_order || dates.order), false],
-      ['Importación', [line.bl ? `BL ${line.bl}` : 'BL pendiente', dates.invoice && `Factura: ${date(dates.invoice)}`, dates.pickup && `Recojo: ${date(dates.pickup)}`, dates.callao && `Callao informado: ${date(dates.callao)}`].filter(Boolean).join(' · '), !!(line.bl || dates.invoice || dates.pickup || dates.callao), false],
-      ['Recibido', received ? `${quantity(line.received_qty)} de ${quantity(line.requested_qty)} · ${complete ? 'recepción completa' : 'parcial / por completar'}` : 'Sin recepción confirmada', received, complete],
-      ['Ubicado', line.location || 'Pendiente de ubicación', !!line.location, !!line.location && complete],
-      ['Costeo / transferencia', (dates.costing ? `Costeo informado: ${date(dates.costing)}. ` : 'Costeo sin fecha. ') + (line.transferred && complete ? 'Transferencia confirmada en WMS' : 'Transferencia por confirmar'), !!dates.costing || line.transferred, line.transferred && complete]
+      ['Solicitud', date(dates.request), recorded(dates.request)],
+      ['Compra', line.oc ? `${reference(line.oc, 'OC')} · ${line.approval}` : 'OC pendiente', recorded(line.oc)],
+      ['Fábrica', `${line.factory_order || 'Pedido sin confirmar'} · ${date(dates.order)}`, recorded(line.factory_order || dates.order)],
+      ['Importación', [line.bl ? `BL ${line.bl}` : 'BL pendiente', dates.invoice && `Factura: ${date(dates.invoice)}`, dates.pickup && `Recojo: ${date(dates.pickup)}`, dates.callao && `Callao informado: ${date(dates.callao)}`].filter(Boolean).join(' · '), recorded(line.bl || dates.invoice || dates.pickup || dates.callao)],
+      ['Recepción', received ? `${quantity(line.received_qty)} de ${quantity(line.requested_qty)}` : 'Sin recepción confirmada', complete ? 'confirmed' : received ? 'partial' : 'pending'],
+      ['Ubicación', line.location || 'Pendiente de ubicación', line.location && complete ? 'confirmed' : recorded(line.location)],
+      ['Costeo / transferencia', costing, closed ? 'confirmed' : recorded(dates.costing)]
     ] : [
       ['Solicitud', dates.request], ['Pedido a fábrica', dates.order], ['Factura', dates.invoice],
       ['Recojo', dates.pickup], ['Callao informado', dates.callao],
-      [dates.confirmed ? 'Fecha Triton confirmada en origen' : 'Fecha Triton estimada', dates.confirmed || dates.estimated],
+      [dates.confirmed ? 'Fecha Triton confirmada en origen' : 'Fecha Triton estimada', dates.confirmed || dates.estimated, 'estimate'],
       ['Costeo informado', dates.costing]
-    ].filter(([, value]) => value).map(([label, value]) => [label, date(value), true, false]);
+    ].filter(([, value]) => value).map(([label, value, status = 'informed']) => [label, date(value), status]);
     $('timeline').classList.toggle('documentary', !warehouse);
-    $('timeline').hidden = !steps.length;
-    $('timeline').replaceChildren(...steps.map(([label, detail, informed, confirmed]) => {
-      const item = node('li', confirmed ? 'confirmed' : label === 'Recibido' && received ? 'partial' : informed ? 'informed' : '');
-      item.append(node('strong', '', label), node('span', '', detail)); return item;
-    }));
+    let current;
+    if (warehouse) {
+      const verifiedStep = closed ? 'Costeo / transferencia' : line.location && complete ? 'Ubicación' : 'Recepción';
+      current = received ? steps.findIndex(step => step[0] === verifiedStep) : lastRecorded(steps.slice(0, 4));
+    }
+    renderTimeline('timeline', steps, current);
     $('eta').textContent = dates.confirmed ? `${date(dates.confirmed)} · confirmada en origen` : dates.estimated ? `${date(dates.estimated)} · estimada` : 'Sin previsión informada';
     const sla = line.sla;
     $('sla').textContent = sla ? `SLA almacén: ${sla.sla_status}. Límite: ${stamp(sla.sla_due_at)}. ${sla.remaining_hours != null ? quantity(sla.remaining_hours) + ' h restantes.' : ''}` : 'El SLA de almacén comienza con una llegada real registrada.';
@@ -136,18 +160,22 @@
   function renderOrderJourney(summary, details) {
     $('orderJourney').hidden = details || !summary.total;
     const steps = summary.timeline || [];
-    $('orderTimeline').hidden = !steps.length;
     $('orderJourneyEmpty').hidden = !!steps.length;
-    $('orderTimeline').replaceChildren(...steps.map(step => {
+    renderTimeline('orderTimeline', steps.map(step => {
       const partial = step.lines < summary.total;
-      const marker = step.kind === 'estimate' ? 'estimate' : partial ? 'partial' : step.kind === 'receipt' ? 'confirmed' : 'informed';
-      const row = node('li', marker);
+      const receipt = step.kind === 'receipt';
+      const marker = step.kind === 'estimate' ? 'estimate' : partial || (receipt && summary.partially_received) ? 'partial' : receipt ? 'confirmed' : 'informed';
       let period = date(step.date_from);
       if (step.date_to && step.date_to !== step.date_from) period += ` al ${date(step.date_to)}`;
-      row.append(node('strong', '', step.label), node('span', '', period));
-      if (partial) row.append(node('span', '', `${quantity(step.lines)} de ${quantity(summary.total)} líneas`));
-      return row;
+      return [step.label, period, marker, partial ? `${quantity(step.lines)} de ${quantity(summary.total)} líneas` : ''];
     }));
+  }
+  function renderSkus(summary, details) {
+    const skus = summary.skus;
+    $('commercialSkus').hidden = details || !summary.total || !skus;
+    $('skuList').replaceChildren(...(skus?.items || []).map(sku => node('li', '', sku)));
+    $('skuCount').textContent = skus?.total ? `${quantity(skus.total)} SKU únicos` : '';
+    $('skuEmpty').hidden = !!skus?.items.length;
   }
   function render(data) {
     state.data = data;
@@ -169,6 +197,14 @@
     $('noResults').hidden = !!summary.total;
     $('journey').hidden = !details || !data.lines.length;
     if (details) renderLines(data);
+    renderSkus(summary, details);
+    const page = data.pagination || summary.skus;
+    $('pagination').hidden = !page || page.total <= page.limit;
+    if (page) {
+      $('pageInfo').textContent = `${page.offset + 1}–${Math.min(page.offset + page.limit, page.total)} de ${page.total} ${details ? 'líneas' : 'SKU'}`;
+      $('previous').disabled = page.offset <= 0;
+      $('next').disabled = page.offset + page.limit >= page.total;
+    }
     $('result').hidden = false; $('documentTitle').focus({preventScroll: true});
   }
   function renderLines(data) {
@@ -179,18 +215,16 @@
         const td = node('td'); td.dataset.label = label; td.append(node('strong', '', primary));
         if (secondary) td.append(node('p', '', secondary)); row.append(td); return td;
       }
-      cell('Repuesto', line.item || 'Referencia documental', line.description || line.brand || 'Sin detalle de repuesto');
+      cell('SKU / repuesto', line.item || 'Referencia documental', line.description || line.brand || 'Sin detalle de repuesto');
       cell('OC / BL', reference(line.oc, 'OC'), line.bl ? `BL ${line.bl}` : 'Sin BL asociada');
       cell('Cantidades', `Solicitado: ${quantity(line.requested_qty)}`, `Recibido: ${quantity(line.received_qty)} · Pendiente de origen: ${quantity(line.pending_qty)}`);
       cell('Situación', line.stage, line.warning || '');
       const td = cell('Recorrido', ''); const button = node('button', 'quiet', 'Ver recorrido');
       button.type = 'button'; button.setAttribute('aria-label', 'Ver recorrido de ' + (line.item || 'referencia documental'));
-      button.addEventListener('click', () => journey(index)); td.replaceChildren(button); $('lines').append(row);
+      button.addEventListener('click', () => { journey(index); $('journeyTitle').focus(); });
+      td.replaceChildren(button); $('lines').append(row);
     }
     if (data.lines.length) journey(0);
-    const page = data.pagination;
-    $('pageInfo').textContent = page.total ? `${page.offset + 1}–${Math.min(page.offset + page.limit, page.total)} de ${page.total} líneas` : 'Sin líneas disponibles';
-    $('previous').disabled = page.offset <= 0; $('next').disabled = page.offset + page.limit >= page.total;
   }
   async function search(offset = 0) {
     const serial = ++state.serial; state.controller?.abort(); state.controller = new AbortController();
@@ -213,8 +247,12 @@
     event.preventDefault(); const fields = new FormData(event.currentTarget);
     state.query = {type: fields.get('type'), number: fields.get('number').trim()}; search();
   });
-  $('previous').addEventListener('click', () => search(Math.max(0, state.data.pagination.offset - state.data.pagination.limit)));
-  $('next').addEventListener('click', () => search(state.data.pagination.offset + state.data.pagination.limit));
+  function changePage(direction) {
+    const page = state.data.pagination || state.data.summary.skus;
+    search(Math.max(0, page.offset + direction * page.limit));
+  }
+  $('previous').addEventListener('click', () => changePage(-1));
+  $('next').addEventListener('click', () => changePage(1));
   $('loginForm').addEventListener('submit', async event => {
     event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button'); button.disabled = true;
     try { await api('login', {method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form)))}); await session(); }

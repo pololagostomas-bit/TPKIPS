@@ -6,7 +6,7 @@ Extensión del WMS QR en el mismo repositorio. No depende de Odoo ni del laborat
 
 El administrador asigna uno de dos perfiles a una cuenta personal desde **Usuarios y accesos**:
 
-- **Tracking · Comercial** busca por OV u OC y ve una línea de tiempo del documento, el estado general y los conteos de recepción. Si las fechas difieren, muestra el rango y la cobertura por líneas. Las fechas previstas se distinguen de recepción registrada. El perfil anterior `CONSULTA_TRACKING` conserva esta vista.
+- **Tracking · Comercial** busca por OV u OC y ve el estado general, los conteos de recepción, una línea de tiempo y la lista paginada de códigos SKU únicos. Si las fechas difieren, muestra el rango y la cobertura por líneas. El perfil anterior `CONSULTA_TRACKING` conserva esta vista.
 - **Tracking · Analista de Repuestos** busca por OV, OC, IP (Pedido Triton) o BL (guía), y ve repuestos, fechas, referencias, aprobación según formato y evidencia de almacén.
 
 Ambos perfiles son de solo consulta. Quien necesite conservar un perfil operativo debe usar una cuenta personal de consulta separada.
@@ -28,6 +28,7 @@ Un corte inválido, vacío o con hojas faltantes conserva la última proyección
 - Fechas del origen: solicitud, pedido, factura, recojo, Callao, estimada/confirmada Triton y costeo. La confirmada tiene prioridad como previsión, no demuestra recepción física.
 - Sin recepción verificada en WMS, el recorrido conecta las fechas disponibles de Importaciones. «Costeo informado» indica una fecha registrada y no acredita transferencia, ubicación ni recepción. El resumen muestra fechas Triton confirmada y de costeo cuando son comunes a todas las líneas.
 - Evidencia de recepción/ubicación y transferencia con vínculos documentales exactos. Un NP compartido o un cierre administrativo no certifica una atención completa.
+- Ambos recorridos destacan el último hito respaldado y rotulan la previsión, los pasos parciales y los pendientes. Una fecha prevista no adelanta el avance verificado.
 - SLA existente por atención, en calendario del WMS. No inicia antes de una recepción real. Estado de la fuente y marcas de actualización separados del momento de consulta.
 - Criterio de Alertas: `PRE` o más de cinco dígitos totales indica preliminar por regularizar. Exactamente cinco dígitos sin `PRE` muestra «Aprobada según formato». Esta clasificación no verifica SAP.
 

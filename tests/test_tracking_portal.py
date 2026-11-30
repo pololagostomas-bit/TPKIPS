@@ -102,7 +102,8 @@ class TrackingPortalTests(unittest.TestCase):
             self.assertEqual(response['status'], 200)
             self.assertEqual(set(response['body']), {'document', 'source', 'summary'})
             self.assertEqual(response['body']['summary']['total'], 1)
-            for value in ('NP-DETAIL', 'IP-DETAIL', 'BL-DETAIL', 'FAC-DETAIL', 'FAB-DETAIL'):
+            self.assertEqual(response['body']['summary']['skus']['items'], ['NP-DETAIL'])
+            for value in ('description', 'IP-DETAIL', 'BL-DETAIL', 'FAC-DETAIL', 'FAB-DETAIL'):
                 self.assertNotIn(value.encode(), response['raw'])
         for raw in (False, True):
             self.assertIn(self.call('/api/orders', cookie=analyst, raw=raw)['status'], (401, 403))

@@ -48,7 +48,14 @@ async function verifyTracking(context, username, route, analyst) {
     if (analyst) {
       assert.equal(await page.locator('#orderJourney').isVisible(), false);
       await page.locator('#lines').getByText(part, {exact: true}).waitFor();
-      if (type === 'OV') assert.equal(await page.locator('#sla').isVisible(), true);
+      if (type === 'OV') {
+        assert.equal(await page.locator('#sla').isVisible(), true);
+        assert.match(await page.locator('#timeline [aria-current=step]').innerText(), /Último hito · Parcial.*Recepción/s);
+        await page.getByRole('button', {name:'Ver recorrido de REP-002'}).click();
+        assert.equal(await page.locator('#journeyTitle').evaluate(el => el === document.activeElement), true);
+        assert.equal(await page.locator('#timeline .estimate').count(), 1);
+        assert.equal(await page.locator('#timeline .estimate[aria-current=step]').count(), 0);
+      }
       if (type === 'OC') {
         assert.equal(await page.locator('#warehouseTiming').isVisible(), false);
         assert.deepEqual(await page.locator('#timeline strong').allTextContents(),
@@ -58,24 +65,40 @@ async function verifyTracking(context, username, route, analyst) {
     else {
       assert.equal(await page.locator('#detailLines').isVisible(), false);
       assert.equal(await page.locator('#journey').isVisible(), false);
-      assert.ok(!(await page.locator('#result').innerText()).includes(part));
+      assert.equal(await page.locator('#skuList').getByText(part, {exact:true}).isVisible(), true);
+      assert.ok(!(await page.locator('#result').innerText()).includes('BL-DEMO'));
       assert.equal(await page.locator('#orderJourney').isVisible(), true);
       const timeline = page.locator('#orderTimeline');
       if (type === 'OC') {
+        assert.match(await timeline.locator('[aria-current=step]').innerText(), /Último hito.*Costeo informado/s);
         assert.deepEqual(await timeline.locator('strong').allTextContents(),
           ['Fecha Triton confirmada en origen', 'Costeo informado']);
         assert.match(await timeline.innerText(), /03\/12\/2026[\s\S]*07\/12\/2026/);
       } else {
+        assert.match(await timeline.locator('[aria-current=step]').innerText(), /Último hito · Parcial.*Recepción registrada/s);
         assert.match(await timeline.innerText(), /22\/11\/2026 al 06\/12\/2026/);
         assert.match(await timeline.getByRole('listitem').filter({hasText:'Recepción registrada en WMS'}).innerText(), /1 de 2 líneas/);
       }
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
+  if (!analyst) {
+    await filters.selectOption('OC');
+    await page.locator('#searchForm [name=number]').fill('64321');
+    await page.getByRole('button', {name:'Consultar', exact:true}).click();
+    await page.locator('#skuList').getByText('SKU-PAGE-050', {exact:true}).waitFor();
+    assert.equal(await page.locator('#skuList li').count(), 50);
+    await page.getByRole('button', {name:'Siguiente', exact:true}).click();
+    await page.locator('#skuList').getByText('SKU-PAGE-051', {exact:true}).waitFor();
+    assert.equal(await page.locator('#skuList li').count(), 1);
+    await page.getByRole('button', {name:'Anterior', exact:true}).click();
+    await page.locator('#skuList').getByText('SKU-PAGE-001', {exact:true}).waitFor();
+  }
   assert.equal((await context.request.get(base + '/api/users')).status(), 403);
   await page.getByRole('button', {name:'Cerrar sesión'}).click();
   await page.locator('#access').waitFor();
   assert.equal(await page.locator('#references').textContent(), '');
+  assert.equal(await page.locator('#skuList').textContent(), '');
 }
 
 (async () => {
