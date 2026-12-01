@@ -2242,15 +2242,16 @@ def _shipment_brands(connection, shipment_id, fallback=''):
     return reception_brands.brand_names(values) or reception_brands.brand_names([fallback])
 
 
-def _truck_bl_context(connection, shipment, previously_received):
-    status = dhl_tracking.shipment_status(connection, int(shipment['id']))
+def _truck_bl_context(connection, shipment, previously_received, guide):
+    status = dhl_tracking.shipment_status(connection, int(shipment['id']), truck_guide=guide)
     dhl_expected = status.get('total_pieces')
     recorded = float(dict(shipment).get('expected_total_packages') or 0)
     expected = dhl_expected if dhl_expected and dhl_expected > 0 else float(shipment['expected_packages'] or recorded)
     return {'brands': _shipment_brands(connection, int(shipment['id']), shipment['brand_summary']),
             'package_progress': {'expected': expected if expected > 0 else None,
                                  'source': 'DHL' if dhl_expected and dhl_expected > 0 else 'WMS' if shipment['expected_packages'] else 'Registrado' if recorded else '',
-                                 'previously_received': previously_received}}
+                                 'previously_received': previously_received,
+                                 'dispatch': status.get('dispatch')}}
 
 
 def _registered_truck_package_count(connection, guide, shipment_id):
@@ -2304,7 +2305,7 @@ def scan_truck_package(connection, truck_guide, shipment_id, package_code, usern
     if duplicate:
         if str(duplicate["truck_guide"]).casefold() == guide.casefold() and int(duplicate["shipment_id"]) == shipment_id:
             return {"duplicate": True, "accepted": False,
-                    "bl_context": _truck_bl_context(connection, shipment, float(shipment['received_packages'] or 0)),
+                    "bl_context": _truck_bl_context(connection, shipment, float(shipment['received_packages'] or 0), guide),
                     "count": int(connection.execute(
                         "SELECT COUNT(*) FROM reception_truck_package_scans WHERE lower(truck_guide)=lower(?) AND shipment_id=? AND scan_status='ACTIVO'",
                         (guide, shipment_id),
@@ -2341,8 +2342,10 @@ def scan_truck_package(connection, truck_guide, shipment_id, package_code, usern
     )
     _write_history(connection, shipment_id, "ESCANEO BULTO", f"guia:{guide}:paquete:{normalized}",
                    "", raw, username, "Paquete único registrado por escáner")
+    if count == 1:
+        dhl_tracking.enqueue(connection, shipment_id, refresh_dispatch=True)
     return {"duplicate": False, "accepted": True, "count": count, "dhl_verification": verification,
-            "bl_context": _truck_bl_context(connection, shipment, float(shipment['received_packages'] or 0))}
+            "bl_context": _truck_bl_context(connection, shipment, float(shipment['received_packages'] or 0), guide)}
 
 
 def finalize_scanned_truck_arrival(connection, truck_guide, notes, username, role):
@@ -6178,7 +6181,7 @@ def truck_guide_summary(connection, truck_guide, username="", role="ADMINISTRADO
         data["previously_received_packages"] = max(
             explicit_previous, max(0.0, shipment_received - received_this_truck)
         )
-        data.update(_truck_bl_context(connection, row, data['previously_received_packages']))
+        data.update(_truck_bl_context(connection, row, data['previously_received_packages'], guide))
         data["planned_packages"] = float(row["planned_packages"] or 0)
         data["package_scan_count"] = int(connection.execute(
             """SELECT COUNT(*) FROM reception_truck_package_scans

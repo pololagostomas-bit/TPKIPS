@@ -29,8 +29,10 @@ def fake_tracking(awb, key, now):
               'JD0000000000000000' + ('02' if awb == '1234567890' else '04')]
     if progress_fixture and awb == '1234567890':
         pieces = ['JD' + str(number).zfill(18) for number in range(101,111)]
+    stamp = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    events = [{'timestamp':stamp, 'statusCode':'transit', 'status':'WC', 'pieceIds':pieces[-2:]}] if progress_fixture else []
     return dhl.parse_response({'shipments': [{'id': awb, 'service': 'express',
-        'status': {'statusCode': 'transit', 'timestamp': datetime.now(timezone.utc).isoformat()},
+        'status': {'statusCode': 'transit', 'timestamp': stamp}, 'events': events,
         'details': {'totalNumberOfPieces': len(pieces), 'pieceIds': pieces}}]}, awb, now)
 
 

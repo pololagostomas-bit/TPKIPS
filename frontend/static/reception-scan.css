@@ -41,6 +41,9 @@ body.workspace-app.unified-workspace .scan-heading h1{font-size:22px;margin:3px 
 .scan-row-identity{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .scan-row-identity small,.scan-row-progress small{display:block;font-size:13px;font-weight:400;line-height:1.4}
 .scan-row-progress{text-align:right;min-width:72px;font-variant-numeric:tabular-nums}
+.scan-day-dispatch{font-size:.875rem;line-height:1.45;margin:8px 0 12px;overflow-wrap:anywhere}
+.scan-day-dispatch:empty{display:none}
+.scan-dhl-reparto[data-missing="true"]{color:#823900}
 .scan-card-progress{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:14px;overflow-wrap:anywhere}
 .scan-active-bl .scan-counter{display:grid;gap:4px;text-align:right;max-width:50%}
 .scan-active-bl .scan-counter span{font-size:13px}

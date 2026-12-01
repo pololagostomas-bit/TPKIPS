@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from backend.services.daily_operations import local_now
+from backend.services.daily_operations import LIMA, local_now
 
 ENDPOINT = 'https://api-eu.dhl.com/track/shipments'
 MESSAGES = {
@@ -72,7 +72,8 @@ def init_schema(connection):
     statements = (
         """CREATE TABLE IF NOT EXISTS dhl_tracking_cache (
             awb TEXT PRIMARY KEY, status_code TEXT NOT NULL, total_pieces INTEGER,
-            checked_at REAL NOT NULL, event_at REAL, delivered_at REAL, expires_at REAL NOT NULL)""",
+            checked_at REAL NOT NULL, event_at REAL, delivered_at REAL, expires_at REAL NOT NULL,
+            dispatch_json TEXT)""",
         """CREATE TABLE IF NOT EXISTS dhl_tracking_pieces (
             piece_id TEXT PRIMARY KEY, awb TEXT NOT NULL REFERENCES dhl_tracking_cache(awb) ON DELETE CASCADE)""",
         "CREATE INDEX IF NOT EXISTS idx_dhl_pieces_awb ON dhl_tracking_pieces(awb)",
@@ -95,6 +96,8 @@ def init_schema(connection):
     )
     for statement in statements:
         connection.execute(statement)
+    if 'dispatch_json' not in {row[1] for row in connection.execute('PRAGMA table_info(dhl_tracking_cache)')}:
+        connection.execute('ALTER TABLE dhl_tracking_cache ADD COLUMN dispatch_json TEXT')
 
 
 def awb_code(value):
@@ -146,11 +149,22 @@ def _shipment(connection, shipment_id):
     return row
 
 
-def enqueue(connection, shipment_id, now=None):
+def enqueue(connection, shipment_id, now=None, *, refresh_dispatch=False):
     shipment = _shipment(connection, shipment_id)
-    if not enabled() or not _eligible(shipment):
+    awb = awb_code(shipment['bl_awb'])
+    if not enabled() or not awb or str(shipment['transport_type']).upper() not in {'COURIER', 'AEREO'}:
         return False
-    return _queue(connection, awb_code(shipment['bl_awb']), now or time.time(), priority=1)
+    now = now or time.time()
+    cache = (connection.execute('SELECT * FROM dhl_tracking_cache WHERE awb=? AND expires_at>?',
+                                (awb, now)).fetchone() if refresh_dispatch else None)
+    legacy_delivery = cache and cache['delivered_at'] and cache['dispatch_json'] is None
+    if not _eligible(shipment) and not legacy_delivery:
+        return False
+    queued = _queue(connection, awb, now, priority=1)
+    if legacy_delivery or (cache and not cache['delivered_at'] and cache['checked_at'] <= now - 7200):
+        connection.execute("""UPDATE dhl_tracking_jobs SET state='queued', next_at=?
+            WHERE awb=? AND state='ready' AND next_at>?""", (now, awb, now))
+    return queued
 
 
 def _queue(connection, awb, now, priority=0):
@@ -200,7 +214,7 @@ def maintain(connection, now, today=None):
         WHERE state='running' AND lease_until<=?""", (now,))
 
 
-def shipment_status(connection, shipment_id, now=None, *, role=None):
+def shipment_status(connection, shipment_id, now=None, *, role=None, truck_guide=None):
     now = now or time.time()
     row = _shipment(connection, shipment_id)
     awb = awb_code(row['bl_awb'])
@@ -232,6 +246,8 @@ def shipment_status(connection, shipment_id, now=None, *, role=None):
                     piece_list_complete=cache['total_pieces'] is not None and len(known) == cache['total_pieces'])
         if role == 'ADMINISTRADOR':
             base['pending_piece_ids'] = missing[:20]
+        if truck_guide and cache['dispatch_json']:
+            base['dispatch'] = _truck_dispatch(connection, row['id'], truck_guide, now, cache['dispatch_json'])
     if job:
         base.update(pending=job['state'] in {'queued', 'running'}, next_check_at=job['next_at'])
         if job['error_code']:
@@ -247,6 +263,29 @@ def shipment_status(connection, shipment_id, now=None, *, role=None):
             (runtime['day'] == datetime.fromtimestamp(now, timezone.utc).date().isoformat() and runtime['calls'] >= daily_budget())):
         base.update(error=MESSAGES.get(runtime['last_error'], 'Presupuesto diario DHL alcanzado. Consulta pendiente.'), pending=False)
     return base
+
+
+def _truck_dispatch(connection, shipment_id, guide, now, dispatch_json):
+    manifest = connection.execute('''SELECT a.arrived_at FROM reception_truck_bl_manifest m
+        LEFT JOIN reception_truck_bl_arrivals a ON a.shipment_id=m.shipment_id
+            AND lower(a.truck_guide)=lower(m.truck_guide)
+        WHERE m.shipment_id=? AND lower(m.truck_guide)=lower(?) AND m.operational_active=1''',
+        (shipment_id, guide)).fetchone()
+    if manifest is None:
+        return None
+    day = (manifest['arrived_at'] or datetime.fromtimestamp(now, LIMA).date().isoformat())[:10]
+    pieces = set(json.loads(dispatch_json).get(day, []))
+    if not pieces:
+        return None
+    here, elsewhere = set(), set()
+    for scan in connection.execute('''SELECT normalized_code, truck_guide FROM reception_truck_package_scans
+            WHERE shipment_id=? AND scan_status='ACTIVO'
+              AND (lower(truck_guide)=lower(?) OR substr(scanned_at,1,10)<=?)''', (shipment_id, guide, day)):
+        piece = piece_code(scan['normalized_code'])
+        if piece in pieces:
+            (here if scan['truck_guide'].casefold() == guide.casefold() else elsewhere).add(piece)
+    return {'day':day, 'expected':len(pieces), 'received':len(here),
+            'received_elsewhere':len(elsewhere - here), 'missing':len(pieces - here - elsewhere)}
 
 
 def verify_piece(connection, shipment_id, normalized_code, now=None):
@@ -303,6 +342,24 @@ def _timestamp(value):
         return None
 
 
+def _dispatch_by_day(events, pieces, now):
+    days = {}
+    for event in events if isinstance(events, list) else []:
+        if not isinstance(event, dict) or event.get('status') != 'WC' or event.get('statusCode') != 'transit':
+            continue
+        stamp = _timestamp(event.get('timestamp'))
+        ids = event.get('pieceIds')
+        if not stamp or stamp > now or not isinstance(ids, list) or not ids or len(ids) > 2000:
+            continue
+        if any(not isinstance(piece, str) or len(piece) > 120 for piece in ids):
+            continue
+        codes = {piece_code(piece) for piece in ids}
+        if codes <= pieces:
+            day = datetime.fromtimestamp(stamp, LIMA).date().isoformat()
+            days.setdefault(day, set()).update(codes)
+    return {day: sorted(codes) for day, codes in days.items()}
+
+
 def parse_response(payload, awb, now):
     try:
         matches = [item for item in payload['shipments'] if item['id'] == awb and item['service'] == 'express']
@@ -333,6 +390,7 @@ def parse_response(payload, awb, now):
                      if entry.get('statusCode') == 'delivered']
             delivered = min((stamp for stamp in dates if stamp and stamp <= now), default=None)
         return {'status_code': code, 'total_pieces': total, 'pieces': sorted(pieces),
+                'dispatch_by_day': _dispatch_by_day(item.get('events'), pieces, now),
                 'event_at': event, 'delivered_at': delivered,
                 'expires_at': now if code == 'delivered' and delivered is None else (delivered or now) + 30 * 86400}
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -399,9 +457,11 @@ def worker_cycle(app, now=None, today=None):
         job = connection.execute("""SELECT j.* FROM dhl_tracking_jobs j
             WHERE j.state IN ('queued','error','ready') AND j.next_at<=?
               AND (j.day<>? OR j.calls<10)
-              AND EXISTS (SELECT 1 FROM reception_shipments s WHERE
+              AND (EXISTS (SELECT 1 FROM reception_shipments s WHERE
                 replace(replace(s.bl_awb,' ',''),'-','')=j.awb AND s.app_status<>'CERRADO')
-            ORDER BY j.priority DESC, CASE WHEN j.state='queued' THEN 0 ELSE 1 END, j.next_at LIMIT 1""", (now, day)).fetchone()
+                OR (j.priority=1 AND EXISTS (SELECT 1 FROM dhl_tracking_cache c WHERE
+                  c.awb=j.awb AND c.delivered_at IS NOT NULL AND c.dispatch_json IS NULL AND c.expires_at>?)))
+            ORDER BY j.priority DESC, CASE WHEN j.state='queued' THEN 0 ELSE 1 END, j.next_at LIMIT 1""", (now, day, now)).fetchone()
         if not job:
             return False
         connection.execute('UPDATE dhl_tracking_runtime SET day=?, calls=?, last_call=?, inflight_until=? WHERE id=1', (day, calls + 1, now, now + 120))
@@ -419,11 +479,13 @@ def worker_cycle(app, now=None, today=None):
                                       (*aliases, job['awb'])).fetchone():
                     raise TrackingError('conflict')
             connection.execute("""INSERT INTO dhl_tracking_cache
-                (awb,status_code,total_pieces,checked_at,event_at,delivered_at,expires_at) VALUES (?,?,?,?,?,?,?)
+                (awb,status_code,total_pieces,checked_at,event_at,delivered_at,expires_at,dispatch_json) VALUES (?,?,?,?,?,?,?,?)
                 ON CONFLICT(awb) DO UPDATE SET status_code=excluded.status_code, total_pieces=excluded.total_pieces,
-                checked_at=excluded.checked_at,event_at=excluded.event_at,delivered_at=excluded.delivered_at,expires_at=excluded.expires_at""",
+                checked_at=excluded.checked_at,event_at=excluded.event_at,delivered_at=excluded.delivered_at,
+                expires_at=excluded.expires_at,dispatch_json=excluded.dispatch_json""",
                 (job['awb'], result['status_code'], result['total_pieces'], now,
-                 result['event_at'], result['delivered_at'], result['expires_at']))
+                 result['event_at'], result['delivered_at'], result['expires_at'],
+                 json.dumps(result['dispatch_by_day'], separators=(',', ':'))))
             connection.execute('DELETE FROM dhl_tracking_pieces WHERE awb=?', (job['awb'],))
             connection.executemany('INSERT INTO dhl_tracking_pieces(piece_id,awb) VALUES (?,?)',
                                    [(piece, job['awb']) for piece in result['pieces']])

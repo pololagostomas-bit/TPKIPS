@@ -4309,8 +4309,10 @@ class Handler(BaseHTTPRequestHandler):
                 if parsed.path.endswith('/status') and role != 'ADMINISTRADOR':
                     raise PermissionError('Solo el administrador puede revisar la conexion DHL.')
                 with db() as connection:
+                    query = parse_qs(parsed.query)
                     payload = (dhl_tracking.status(connection) if parsed.path.endswith('/status') else
-                               dhl_tracking.shipment_status(connection, parse_qs(parsed.query).get('shipment_id', [''])[0], role=role))
+                               dhl_tracking.shipment_status(connection, query.get('shipment_id', [''])[0],
+                                    role=role, truck_guide=query.get('truck_guide', [''])[0]))
                 self.send_json(payload)
             except PermissionError as error:
                 self.send_json({'error': str(error)}, 403)
@@ -4954,8 +4956,9 @@ class Handler(BaseHTTPRequestHandler):
                         identity.audit(connection, username, username, 'DHL REINTENTAR', 'Sin reiniciar cuotas')
                         payload = dhl_tracking.status(connection)
                     else:
-                        dhl_tracking.enqueue(connection, data.get('shipment_id'))
-                        payload = dhl_tracking.shipment_status(connection, data.get('shipment_id'), role=role)
+                        dhl_tracking.enqueue(connection, data.get('shipment_id'), refresh_dispatch=True)
+                        payload = dhl_tracking.shipment_status(connection, data.get('shipment_id'),
+                            role=role, truck_guide=str(data.get('truck_guide') or ''))
                 self.send_json(payload); return
             if parsed.path == "/api/receptions/truck-guide/scan-create":
                 require_reception_access(role)
@@ -4970,7 +4973,7 @@ class Handler(BaseHTTPRequestHandler):
                     payload = add_scanned_truck_bl(
                         connection, data.get("truck_guide"), data.get("bl_code"), username, role
                     )
-                    dhl_tracking.enqueue(connection, payload['shipment_id'])
+                    dhl_tracking.enqueue(connection, payload['shipment_id'], refresh_dispatch=True)
                 self.send_json(payload); return
             if parsed.path == '/api/receptions/truck-guide/maritime-quantity':
                 if self.headers.get('X-WMS-Request') != '1' or self.headers.get('Sec-Fetch-Site') == 'cross-site':
