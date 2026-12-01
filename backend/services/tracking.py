@@ -215,6 +215,29 @@ def _commercial_timeline(lines):
     return timeline
 
 
+def _commercial_skus(lines):
+    skus, billed = {}, set()
+    for line in lines:
+        sku = line['item']
+        if not sku:
+            continue
+        row = skus.setdefault(sku, {'sku': sku, 'description': '', 'invoiced_qty': 0})
+        row['description'] = row['description'] or line['description']
+        qty = line['invoiced_qty']
+        invoice = _cell_text(line.get('invoice')).upper()
+        reference = (sku, invoice) if invoice else (sku, *(_cell_text(line.get(field)).upper()
+                                                         for field in ('ov', 'oc', 'bl', 'triton_order')))
+        # A repeated billing reference does not identify separate invoice lines.
+        if qty is None or (qty > 0 and reference in billed):
+            row['invoiced_qty'] = None
+        elif row['invoiced_qty'] is not None:
+            total = row['invoiced_qty'] + qty
+            row['invoiced_qty'] = total if math.isfinite(total) else None
+        if qty:
+            billed.add(reference)
+    return [skus[sku] for sku in sorted(skus)]
+
+
 def search(db, kind, number, offset=0, limit=50, *, details=True):
     kind, number = str(kind).strip().upper(), _cell_text(number)
     number = ov_key(number) if kind == 'OV' else number.upper()
@@ -404,7 +427,7 @@ def search(db, kind, number, offset=0, limit=50, *, details=True):
             dates[field] = values.pop()
     document = {'type': kind, 'number': number}
     if not details:
-        skus = sorted({line['item'] for line in lines if line['item']})
+        skus = _commercial_skus(lines)
         if status == 'Datos por confirmar' and all(l['stage'] in {'Factura informada', 'Recojo informado', 'Callao informado'} for l in lines):
             status = 'Importación informada'
         return {'document': document,
