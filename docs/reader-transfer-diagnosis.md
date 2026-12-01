@@ -20,6 +20,11 @@ Una misma observación de una fila contable no se repite por cada IP de esa fila
 En una entrega cerrada, las observaciones son una revisión documental y no
 reabren la operación ni solicitan repetir el cierre.
 
+Si el corte vigente amplía las IP de una fila con la misma BL, FR, EM y fechas,
+el diagnóstico usa esa fila para verificar el costeo. La fila anterior queda
+como antecedente cuando salió del corte y carece de EM manual o de vínculos
+con entregas. Los saldos de otros pedidos siguen pendientes en la BL.
+
 «Actualizar diagnóstico» vuelve a leer el último corte ya sincronizado, para la
 misma BL y entrega. No descarga Excel ni inicia sincronizaciones o envíos.
 Después de corregir el origen, espera la sincronización habitual y actualiza.

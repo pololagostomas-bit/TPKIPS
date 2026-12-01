@@ -39,6 +39,36 @@ def _bound_ems(connection, reference, ip, attention_id):
     return result
 
 
+def _costing_references(connection, shipment_id):
+    from backend.services import accounting_source_em, reception as r
+
+    refs = connection.execute('SELECT * FROM reception_accounting_refs WHERE shipment_id=?', (shipment_id,)).fetchall()
+    if len(refs) < 2 or accounting_source_em.refresh_required(connection):
+        return refs
+    current = {row[0] for row in connection.execute('''SELECT s.accounting_ref_id
+        FROM reception_accounting_source_em s JOIN reception_accounting_refs r ON r.id=s.accounting_ref_id
+        WHERE r.shipment_id=?''', (shipment_id,))}
+    ips = {ref['id']: set(r._ip_tokens(ref['ip_reference'])) for ref in refs}
+    fields = ('awb_reference', 'source_file', 'source_sheet', 'fr_number', 'em_number', 'em_date', 'costing_date')
+    result = []
+    for old in refs:
+        old_id = old['id']
+        ems = r._accounting_em_tokens(old['em_number'])
+        if old_id not in current and len(ips[old_id]) > 1 and len(ems) == 1 and all(old[field] for field in fields):
+            replacements = [ref for ref in refs if ref['id'] in current
+                            and ips[old_id] < ips[ref['id']]
+                            and all(ref[field] == old[field] for field in fields)
+                            and accounting_source_em.declared(connection, ref['id'], min(ips[old_id])) == ems]
+            if len(replacements) == 1 and not connection.execute('''SELECT 1 FROM reception_accounting_ems e
+                    LEFT JOIN reception_em_arrival_coverage c ON c.em_id=e.id
+                    WHERE e.accounting_ref_id=? AND (e.username<>'importacion' OR e.attention_id IS NOT NULL
+                        OR e.ip_reference_key IS NOT NULL OR c.em_id IS NOT NULL) LIMIT 1''', (old_id,)).fetchone():
+                # The expanded source row proves the same documents. Retain the older row in history.
+                continue
+        result.append(old)
+    return result
+
+
 def evidence(connection,shipment_id,attention_id):
     from backend.services import reception as r
     attention=connection.execute('SELECT * FROM reception_attentions WHERE id=? AND shipment_id=?',
@@ -92,7 +122,7 @@ def evidence(connection,shipment_id,attention_id):
             block('NO_RECEIVED_NP','Conteo','Esta entrega no tiene NP con cantidad recibida.',
                   'Revisa el conteo de esta entrega; no se cierra una llegada sin trabajo físico verificado.')
         return {**missing,'detail':'IP pendiente de identificar en la entrega'} if lines else missing
-    references=connection.execute('SELECT * FROM reception_accounting_refs WHERE shipment_id=?',(shipment_id,)).fetchall()
+    references=_costing_references(connection,shipment_id)
     today=source_date(r.reception_now()[:10]);dates=[];reference_ids=set()
     other=connection.execute('''SELECT DISTINCT a.id,l.ip_reference FROM reception_attentions a
         JOIN reception_attention_lines al ON al.attention_id=a.id
@@ -181,9 +211,10 @@ def reconcile(connection,shipment_id,actor):
                 continue
             current=int(proof['ready'])
             cost=proof['costing_date'] if current else previous['costing_date']
-            if cost!=previous['costing_date'] or current!=previous['source_current']:
-                connection.execute('UPDATE reception_attention_costing SET costing_date=?,source_current=?,observed_at=? WHERE attention_id=?',
-                    (cost,current,r.reception_now(),attention['id']))
+            reference_ids=json.dumps(proof['reference_ids']) if current else previous['reference_ids']
+            if (cost,current,reference_ids)!=(previous['costing_date'],previous['source_current'],previous['reference_ids']):
+                connection.execute('UPDATE reception_attention_costing SET costing_date=?,source_current=?,reference_ids=?,observed_at=? WHERE attention_id=?',
+                    (cost,current,reference_ids,r.reception_now(),attention['id']))
                 r._write_history(connection,shipment_id,'COSTEO',f"atencion:{attention['id']}:costing_date",
                     previous['costing_date'],cost if current else '',actor,
                     'Actualización documental del costeo; se conserva el cierre operativo')
