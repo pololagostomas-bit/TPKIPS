@@ -77,3 +77,60 @@ class SharedEMTests(fixtures.CostingFixture):
                 self.import_cost(ip='IP260001, IP260002')
         self.assertEqual([tuple(r) for r in self.db.execute('SELECT * FROM reception_accounting_source_em')],before)
         self.assertEqual(self.status(),'SOLICITUD TRANSFERENCIA')
+
+class ExpandedCostingReferenceTests(fixtures.CostingFixture):
+    def setUp(self):
+        super().setUp()
+        self.previous_ips = 'IP260001, IP260002'
+        self.current_ips = self.previous_ips + ', IP260003'
+        self.import_cost(ip=self.previous_ips)
+        self.previous = self.db.execute('SELECT id FROM reception_accounting_refs').fetchone()[0]
+        self.import_cost(ip=self.current_ips)
+        self.current = self.db.execute('SELECT id FROM reception_accounting_refs WHERE id<>?', (self.previous,)).fetchone()[0]
+
+    def proof(self):
+        return costing.evidence(self.db, self.sid, self.aid)
+
+    def test_expanded_current_row_keeps_costing_valid_and_preserves_history(self):
+        before = self.db.execute('SELECT * FROM reception_attention_lines WHERE attention_id=?', (self.aid,)).fetchall()
+        proof = self.proof()
+        self.assertTrue(proof['ready'], proof)
+        self.assertEqual(proof['reference_ids'], [self.current])
+        self.assertEqual(proof['costing_date'], '2026-10-03')
+        costing.reconcile(self.db, self.sid, 'qa')
+        self.assertEqual(self.status(), 'CERRADO')
+        self.assertEqual(self.db.execute('SELECT source_current FROM reception_attention_costing').fetchone()[0], 1)
+        self.assertEqual(self.db.execute('SELECT reference_ids FROM reception_attention_costing').fetchone()[0], f'[{self.current}]')
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM reception_accounting_refs').fetchone()[0], 2)
+        self.assertEqual(self.db.execute('SELECT * FROM reception_attention_lines WHERE attention_id=?', (self.aid,)).fetchall(), before)
+
+    def test_manual_record_on_previous_row_is_not_ignored(self):
+        self.db.execute("UPDATE reception_accounting_ems SET username='qa.worker' WHERE accounting_ref_id=?", (self.previous,))
+        self.assertFalse(self.proof()['ready'])
+
+    def test_current_row_withdrawal_does_not_restore_old_costing(self):
+        self.import_cost(ip=self.current_ips, em='')
+        self.assertFalse(self.proof()['ready'])
+
+    def test_current_row_with_missing_date_still_blocks(self):
+        self.import_cost(ip=self.current_ips, cost='')
+        self.assertIn('MISSING_COSTING_DATE', {issue['code'] for issue in self.proof()['issues']})
+
+    def test_previous_row_still_in_the_cut_must_be_checked(self):
+        from backend.services import accounting_source_em
+        previous = dict(self.db.execute('SELECT * FROM reception_accounting_refs WHERE id=?', (self.previous,)).fetchone())
+        previous['em_number'] = ''
+        accounting_source_em.store(self.db, self.previous, previous, 'qa-facturas.xlsx', '2026-10-06')
+        self.assertFalse(self.proof()['ready'])
+
+    def test_other_delivery_still_requires_explicit_em_coverage(self):
+        other = self.attention(seq=2, ip='IP260001')
+        proof = costing.evidence(self.db, self.sid, other)
+        self.assertIn('EM_SCOPE_REQUIRED', {issue['code'] for issue in proof['issues']})
+
+    def test_uncovered_unreceived_ip_keeps_master_open(self):
+        from backend.services.reception_closure import closure_check
+        self.db.execute("""INSERT INTO reception_lines(shipment_id,np_code,ip_reference,expected_qty,received_qty)
+                        VALUES(?,'QA-STILL-IN-TRANSIT','IP260004',2,0)""", (self.sid,))
+        self.assertTrue(self.proof()['ready'])
+        self.assertEqual(closure_check(self.db, self.sid), (False, 'FR/EM pendientes para alguna IP'))
