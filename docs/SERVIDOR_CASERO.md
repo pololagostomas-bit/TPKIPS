@@ -109,6 +109,12 @@ como sustituto de este control. No ejecutar `down -v`.
 
 ## Revisar Triton Integraciones
 
+La revisión de actualizaciones se incorporó en el
+[PR #92](https://github.com/pololagostomas-bit/TPKIPS/pull/92). Se fusionó en `main` el
+2 de diciembre de 2026 a las 11:33 a. m. (hora de Lima), en el commit
+[`993767e`](https://github.com/pololagostomas-bit/TPKIPS/commit/993767ecb30254bc9d753506812412f2b0138b27).
+El PR original pasó directamente de abierto a fusionado.
+
 El servicio de usuario `triton-integraciones-review.service` consulta `main`
 cada cinco minutos. Registra en el journal el PR y el SHA cuando el propietario
 fusiona un cambio que llega a la punta de la rama. Su estado se guarda en
