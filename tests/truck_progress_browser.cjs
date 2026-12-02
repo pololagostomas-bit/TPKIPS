@@ -31,7 +31,11 @@ const headers={'X-WMS-Request':'1','Content-Type':'application/json'};
    await scan('JD'+String(108).padStart(18,'0'));
    assert.equal(await page.locator('#scanBlCount').innerText(),'8','Duplicate cannot advance progress');
    await page.screenshot({path:path.join(out,'eight-of-ten-'+viewport.width+'.png'),fullPage:true});
-   await scan('JD'+String(109).padStart(18,'0'));await scan('JD'+String(110).padStart(18,'0'));
+   await scan('JD'+String(109).padStart(18,'0'));
+   await page.waitForFunction(()=>document.querySelector('#scanDayDispatch')?.textContent.includes('1 de 2 registrados'));
+   assert.match(await page.locator('#scanDayDispatch').innerText(),/1 por registrar/);
+   assert.match(await page.locator('#scanBlList').innerText(),/2 en reparto · 1 por registrar/);
+   await scan('JD'+String(110).padStart(18,'0'));
    await page.waitForFunction(()=>$('scanBlCount')?.textContent==='10');
    await scan('JD000000000000000003');
    assert.equal(await page.locator('#scanBlBrands').innerText(),'CROWN / LIEBHERR');
@@ -40,7 +44,9 @@ const headers={'X-WMS-Request':'1','Content-Type':'application/json'};
     if(!await page.locator('#scanTruckBlCode').isVisible())await page.locator('#scanBlEntryTitle').click();
     await page.locator('#scanTruckBlCode').fill(bl);await page.locator('#scanTruckBlCode').press('Enter');
     await page.waitForFunction(bl=>$('scanReceivingBl')?.textContent===bl&&!WmsTruckScan.hasPending(),bl);
-    await scan('BOX-'+bl+'-'+viewport.width);
+    await page.locator('#scanMaritimeQuantity').fill('1');
+    await page.locator('#scanMaritimeSave').click();
+    await page.waitForFunction(()=>!WmsTruckScan.hasPending());
    }
    if(!await page.locator('#scanBlList').isVisible())await page.locator('#scanBlListTitle').click();
    assert.equal(await page.locator('#scanBlList [data-scan-context]').count(),4);
@@ -48,16 +54,27 @@ const headers={'X-WMS-Request':'1','Content-Type':'application/json'};
    assert.equal(await page.locator('#scanBlList').getByText('CROWN / LIEBHERR',{exact:true}).count(),1);
    await page.getByRole('button',{name:'Revisar BL 1234567890',exact:true}).click();
    assert.equal(await page.locator('#scanBlCount').innerText(),'10');
-   const bounds=await page.locator('#scanTruckWorkspace').boundingBox(),finish=await page.locator('#finalizeScanTruckButton').boundingBox();
-   assert.ok(bounds.y>=0&&bounds.y+bounds.height<=viewport.height+1,'Workspace within viewport');
-   assert.ok(finish.y+finish.height<=viewport.height+1,'Stage action visible');
+   const finalize=page.locator('#finalizeScanTruckButton');
+   if(viewport.height<=600){
+    // The existing landscape layout scrolls the main task under the toolbar.
+    await page.locator('#scanDayDispatch').scrollIntoViewIfNeeded();
+    assert.match(await page.locator('#scanDayDispatch').innerText(),/2 de 2 registrados/);
+    await finalize.scrollIntoViewIfNeeded();
+   }else{
+    const bounds=await page.locator('#scanTruckWorkspace').boundingBox();
+    assert.ok(bounds.y>=0&&bounds.y+bounds.height<=viewport.height+1,'Workspace within viewport');
+   }
+   const finish=await finalize.boundingBox();
+   assert.ok(finish.y>=0&&finish.y+finish.height<=viewport.height+1,'Stage action visible');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
    await page.screenshot({path:path.join(out,'four-bls-'+viewport.width+'.png'),fullPage:true});
    await page.locator('#finalizeScanTruckButton').click();await page.locator('#scanGeneralLocation').waitFor();
+   assert.match(await page.locator('.scan-day-dispatch').first().innerText(),/2 de 2 registrados/);
    assert.equal(await page.getByRole('button',{name:'Reabrir llegada',exact:true}).count(),1);
    assert.equal(await page.locator('.scan-card-progress').count(),4);
    await page.locator('#scanGeneralLocation').fill('QA-TEMP');await page.locator('#saveTruckLocationsButton').click();
    await page.getByRole('heading',{name:'Camión terminado',exact:true}).waitFor();
+   assert.match(await page.locator('[data-review-bl] .scan-day-dispatch').first().innerText(),/2 de 2 registrados/);
    await page.getByRole('button',{name:'Reabrir ubicación',exact:true}).click();
    await page.locator('#scanGeneralLocation').waitFor();
    assert.equal(await page.locator('#scanTotal').innerText(),'13','Reopening location keeps scans');

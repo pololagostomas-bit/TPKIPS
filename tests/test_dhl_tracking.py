@@ -85,6 +85,67 @@ class DhlTrackingTests(unittest.TestCase):
             self.assertEqual(connection.execute('SELECT expected_packages FROM reception_shipments WHERE id=?',(self.shipment,)).fetchone()[0],7)
             fetch.assert_not_called()
 
+    def test_truck_reparto_counts_only_identified_pieces_for_its_arrival_day(self):
+        data = payload(delivered=True)
+        item = data['shipments'][0]
+        pieces = [f'JD{n:018d}' for n in range(1, 7)]
+        item['details'].update(totalNumberOfPieces=6, pieceIds=pieces)
+        item['events'] = [
+            {'timestamp':'2026-10-12T11:00:00-05:00', 'statusCode':'transit', 'status':'WC', 'pieceIds':pieces[:4]},
+            {'timestamp':'2026-10-13T05:00:00-05:00', 'statusCode':'transit', 'status':'WC', 'pieceIds':pieces[4:]},
+            {'timestamp':'2026-10-13T05:01:00-05:00', 'statusCode':'transit', 'status':'WC', 'pieceIds':['J' + pieces[4]]},
+            {'timestamp':'2026-10-13T06:00:00-05:00', 'statusCode':'delivered', 'status':'OK', 'pieceIds':pieces},
+        ]
+        self.assertEqual(self.cycle(data=data), (True, 1))
+        with self.db() as connection, patch.object(dhl.time,'time',return_value=NOW):
+            with patch.object(reception, 'reception_now', return_value='2026-10-12T12:00:00'):
+                first = reception.create_scanner_truck_guide(connection,'qa','ADMINISTRADOR')['truck_guide']
+                reception.add_scanned_truck_bl(connection, first, AWB, 'qa', 'ADMINISTRADOR')
+                for piece in pieces[:4]:
+                    reception.scan_truck_package(connection, first, self.shipment, piece, 'qa', 'ADMINISTRADOR')
+                reception.finalize_scanned_truck_arrival(connection, first, '', 'qa', 'ADMINISTRADOR')
+            guide = reception.create_scanner_truck_guide(connection,'qa','ADMINISTRADOR')['truck_guide']
+            reception.add_scanned_truck_bl(connection, guide, AWB, 'qa', 'ADMINISTRADOR')
+            with patch.object(reception, 'reception_now', return_value='2026-10-13T07:00:00'):
+                response = reception.scan_truck_package(connection, guide, self.shipment, pieces[4], 'qa', 'ADMINISTRADOR')
+                self.assertEqual(response['bl_context']['package_progress']['dispatch'], {
+                    'day':'2026-10-13', 'expected':2, 'received':1, 'received_elsewhere':0, 'missing':1,
+                })
+                reception.finalize_scanned_truck_arrival(connection, guide, '', 'qa', 'ADMINISTRADOR')
+            with patch.object(reception, 'reception_now', return_value='2026-10-14T07:00:00'):
+                summary = reception.truck_guide_summary(connection, guide, 'qa', 'ASISTENTE_RECEPCION')
+            progress = summary['bls'][0]['package_progress']
+            self.assertEqual((progress['expected'], progress['previously_received']), (6, 4))
+            self.assertEqual((progress['dispatch']['expected'], progress['dispatch']['missing']), (2, 1))
+            self.assertNotIn(pieces[5], json.dumps(summary))
+
+    def test_dispatch_rejects_unidentified_and_future_events(self):
+        data = payload()
+        data['shipments'][0]['events'] = [
+            {'timestamp':'2026-10-13T04:30:00Z', 'statusCode':'transit', 'status':'WC', 'pieceIds':PIECES},
+            {'timestamp':'2026-10-13T05:30:00Z', 'statusCode':'transit', 'status':'WC'},
+            {'timestamp':'2026-10-13T06:30:00Z', 'statusCode':'transit', 'status':'WC', 'pieceIds':[PIECES[0], 'XYZ']},
+            {'timestamp':'2026-10-13T20:30:00Z', 'statusCode':'transit', 'status':'WC', 'pieceIds':PIECES},
+        ]
+        self.assertEqual(dhl.parse_response(data, AWB, NOW)['dispatch_by_day'], {'2026-10-12': PIECES})
+
+    def test_dispatch_refresh_respects_cooldown_and_recovers_legacy_delivered_cache_once(self):
+        self.assertEqual(self.cycle(), (True, 1))
+        with self.db() as connection:
+            dhl.enqueue(connection, self.shipment, NOW + 3600, refresh_dispatch=True)
+        self.assertEqual(self.cycle(NOW + 3600), (False, 0))
+        with self.db() as connection:
+            dhl.enqueue(connection, self.shipment, NOW + 7200, refresh_dispatch=True)
+        self.assertEqual(self.cycle(NOW + 7200, payload(delivered=True)), (True, 1))
+        with self.db() as connection:
+            connection.execute('UPDATE dhl_tracking_cache SET dispatch_json=NULL')
+            connection.execute("UPDATE reception_shipments SET app_status='CERRADO' WHERE id=?", (self.shipment,))
+            self.assertTrue(dhl.enqueue(connection, self.shipment, NOW + 7300, refresh_dispatch=True))
+        self.assertEqual(self.cycle(NOW + 7300, payload(delivered=True)), (True, 1))
+        with self.db() as connection:
+            self.assertFalse(dhl.enqueue(connection, self.shipment, NOW + 7400, refresh_dispatch=True))
+        self.assertEqual(self.cycle(NOW + 7400), (False, 0))
+
     def test_current_month_and_nearby_only_not_excel_import_timestamps(self):
         with self.db() as connection:
             self.insert(connection, '1234567892', '2026-09-30')

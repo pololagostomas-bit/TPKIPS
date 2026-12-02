@@ -50,7 +50,17 @@ window.WmsTruckScan = (() => {
         received === expected ? 'Completa' : `Faltan ${expected - received}`};
   }
   function progressHtml(row) {
-    return `<span class="scan-row-progress"><strong>${truckReceived(row)}</strong><small>en este camión</small></span>`;
+    const dispatch = row.package_progress?.dispatch;
+    const note = dispatch ? `<small class="scan-dhl-reparto" data-missing="${dispatch.missing > 0}">DHL: ${Number(dispatch.expected)} en reparto · ${Number(dispatch.missing)} por registrar</small>` : '';
+    return `<span class="scan-row-progress"><strong>${truckReceived(row)}</strong><small>en este camión</small>${note}</span>`;
+  }
+  function dispatchHtml(row) {
+    const dispatch = row?.package_progress?.dispatch;
+    if (!dispatch) return '';
+    const [, month, day] = dispatch.day.split('-');
+    const elsewhere = Number(dispatch.received_elsewhere);
+    const received = Number(dispatch.received) + elsewhere;
+    return `<span class="scan-dhl-reparto" data-missing="${dispatch.missing > 0}"><strong>Reparto DHL ${esc(day)}/${esc(month)} · ${received} de ${Number(dispatch.expected)} registrados</strong> · ${dispatch.missing > 0 ? `${Number(dispatch.missing)} por registrar` : 'Completo'}${elsewhere ? ` · ${elsewhere} en otro camión` : ''}</span>`;
   }
 
   function setMode(mode) {
@@ -221,11 +231,12 @@ window.WmsTruckScan = (() => {
 
   async function loadDhl(shipmentId, enqueue = true) {
     clearTimeout(dhlTimer);
-    const sequence = ++dhlSequence;
-    const current = () => sequence === dhlSequence && Number(scannerSelectedShipmentId) === shipmentId && Boolean($('scanDhlStatus'));
+    const sequence = ++dhlSequence, guide = guideValue();
+    const current = () => sequence === dhlSequence && inView(guide) && Number(scannerSelectedShipmentId) === shipmentId && Boolean($('scanDhlStatus'));
     try {
-      const response = await api('/api/dhl-tracking/shipment' + (enqueue ? '' : '?shipment_id=' + shipmentId),
-        enqueue ? {method:'POST', body:{shipment_id:shipmentId}} : undefined);
+      const query = new URLSearchParams({shipment_id:shipmentId, truck_guide:guide});
+      const response = await api('/api/dhl-tracking/shipment' + (enqueue ? '' : '?' + query),
+        enqueue ? {method:'POST', body:{shipment_id:shipmentId, truck_guide:guide}} : undefined);
       const data = await response.json();
       if (!current()) return;
       const host = $('scanDhlStatus'), text = $('scanDhlText');
@@ -233,7 +244,7 @@ window.WmsTruckScan = (() => {
       const row = rows().find(item => Number(item.id) === shipmentId);
       if (row) {
         row.package_progress = {...row.package_progress, expected:data.total_pieces || row.expected_packages || null,
-          source:data.total_pieces ? 'DHL' : row.expected_packages ? 'WMS' : ''};
+          source:data.total_pieces ? 'DHL' : row.expected_packages ? 'WMS' : '', dispatch:data.dispatch || null};
         update();
       }
       const received = Number(data.received_pieces ?? data.matched_pieces ?? 0);
@@ -249,6 +260,7 @@ window.WmsTruckScan = (() => {
         const missing = data.total_pieces == null ? null
           : data.pending_arrival_pieces ?? Math.max(0, Number(data.total_pieces) - received);
         progress.innerHTML = `<p>Recibidos en WMS: <strong>${received}</strong> · Total DHL: <strong>${data.total_pieces == null ? 'Sin informar' : Number(data.total_pieces)}</strong> · Pendientes de arribo: <strong>${missing == null ? 'Sin informar' : Number(missing)}</strong>${coverage}</p>`
+          + (data.checked_at && !data.dispatch ? '<p>Sin detalle de reparto DHL para la fecha de este camión.</p>' : '')
           + (canReviewPieceCodes() && data.can_view_piece_codes === true && data.received_piece_ids?.length ? `<details><summary>Bultos recibidos (${received})</summary><ul>${data.received_piece_ids.map(code => `<li>${esc(code)}</li>`).join('')}</ul>${received > data.received_piece_ids.length ? '<p>Se muestran los primeros 20.</p>' : ''}</details>` : '');
       }
       host.dataset.state = data.error ? 'warning' : data.state;
@@ -379,12 +391,19 @@ window.WmsTruckScan = (() => {
     if ($('scanBlPrevious')) $('scanBlPrevious').textContent = value.previous > 0
       ? `${value.previous} previos · ${truckReceived(bl)} en este camión` : '';
     if ($('scanBlBrands')) $('scanBlBrands').textContent = bl ? brands(bl) : '';
+    if ($('scanDayDispatch')) {
+      const note = dispatchHtml(bl);
+      if ($('scanDayDispatch').innerHTML !== note) $('scanDayDispatch').innerHTML = note;
+    }
     if ($('scanLastBl')) $('scanLastBl').textContent = bl?.bl_awb || 'Sin lectura';
     if ($('scanBlReview')) $('scanBlReview').hidden = !bl;
     if ($('scanBlList')) {
       $('scanBlList').innerHTML = activeRows().map(row => `<button type="button" class="ghost scan-list-row" data-scan-context="${Number(row.id)}" aria-pressed="${Number(row.id) === Number(scannerSelectedShipmentId)}" aria-label="Revisar BL ${esc(row.bl_awb)}"><span class="scan-row-identity"><strong>${esc(row.bl_awb)}</strong><small>${esc(brands(row))}</small></span>${progressHtml(row)}</button>`).join('');
       $('scanBlListTitle').textContent = 'BL del camion (' + activeRows().length + ')';
     }
+    document.querySelectorAll('[data-dispatch-bl]').forEach(node => {
+      node.innerHTML = dispatchHtml(rows().find(row => String(row.id) === node.dataset.dispatchBl));
+    });
     rows().forEach(row => {
       const node = $('scan-count-' + Number(row.id));
       if (node) node.textContent = String(row.package_scan_count || 0);
@@ -821,6 +840,9 @@ window.WmsTruckScan = (() => {
         const id = Number(card.dataset.truckBlRow || card.dataset.reviewBl);
         const row = list.find(item => Number(item.id) === id);
         if (!row) return;
+        const dispatch = document.createElement('p'); dispatch.className = 'scan-day-dispatch';
+        dispatch.dataset.dispatchBl = String(id);
+        header.after(dispatch);
         const button = document.createElement('button'); button.type = 'button'; button.className = 'ghost';
         button.dataset.scanContext = String(row.id);
         button.setAttribute('aria-label', 'Revisar BL ' + row.bl_awb);
@@ -878,6 +900,12 @@ window.WmsTruckScan = (() => {
       identification.setAttribute('aria-label','Identificar bulto');
       identification.innerHTML = `<h3>Identificar bulto</h3><p id="scanIdentifyCode"></p><label class="field" for="scanIdentifyBl">BL / AWB<input class="control" id="scanIdentifyBl" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();WmsTruckScan.confirmIdentification()}"></label><div class="actions"><button class="primary" id="scanIdentifyConfirm" onclick="WmsTruckScan.confirmIdentification()">Confirmar BL y registrar</button><button class="ghost" onclick="WmsTruckScan.closeIdentification()">Cancelar</button></div>`;
       errors.after(identification);
+    }
+    const activeBl = $('scanTruckWorkspace').querySelector('.scan-active-bl');
+    if (activeBl) {
+      const dispatch = document.createElement('p'); dispatch.id = 'scanDayDispatch';
+      dispatch.className = 'scan-day-dispatch'; dispatch.setAttribute('role','status');
+      activeBl.after(dispatch);
     }
     {
         const dhl = document.createElement('div'); dhl.id = 'scanDhlStatus'; dhl.className = 'scan-dhl-status'; dhl.hidden = true;
