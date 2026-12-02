@@ -1,5 +1,6 @@
 import copy
 import importlib.util
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
@@ -52,6 +53,35 @@ class HomeDeployTest(unittest.TestCase):
                 with patch.object(deployer, "github", return_value={"sha": "a" * 40}), patch.object(deployer, "run") as run:
                     self.assertTrue(deployer.deploy(args).startswith(expected))
                     run.assert_not_called()
+
+    def test_private_token_is_only_sent_on_the_initial_request(self):
+        with patch.object(deployer, "urlopen", return_value=BytesIO(b"{}")) as open_url:
+            deployer.github("owner/private", "commits/main", token="test-token")
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.github.com/repos/owner/private/commits/main")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+        self.assertNotIn("Authorization", request.headers)
+
+    def test_review_records_private_merge_once_without_deploying(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            token_file = state / "github.token"
+            token_file.write_text("test-token\n", encoding="utf-8")
+            args = SimpleNamespace(state_dir=state, github_token_file=token_file,
+                                   repository="owner/private", base="main")
+            self.pr["base"]["repo"]["full_name"] = args.repository
+            head = {"sha": "a" * 40}
+            responses = [head, [], head, [{"number": 7}], self.pr, head]
+            with patch.object(deployer, "github", side_effect=responses) as api, patch.object(deployer, "run") as run:
+                self.assertTrue(deployer.review(args).startswith("ignored:"))
+                self.assertFalse((state / "review.json").exists())
+                self.assertEqual(deployer.review(args), f"reviewed: owner/private#7 {head['sha']}")
+                self.assertEqual(deployer.review(args), "unchanged")
+                api.assert_called_with(args.repository, "commits/main", token="test-token")
+                run.assert_not_called()
+            self.assertEqual(json.loads((state / "review.json").read_text(encoding="utf-8")),
+                             {"repository": args.repository, "branch": "main", "sha": head["sha"], "pr": 7})
+            self.assertFalse((state / "state.json").exists())
 
     def execute_approved(self, directory, fail_health=False):
         state = Path(directory)

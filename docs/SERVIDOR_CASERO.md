@@ -67,10 +67,9 @@ suponerse que eso equivale a pruebas CI aprobadas.
 
 ## Actualizacion del servidor tras fusionar
 
-`infrastructure/deployment/deploy-home.py` es un agente para un repositorio
-PUBLICO. No guarda tokens. Para un repositorio privado hay que adaptar la
-autenticacion con acceso de lectura limitado; no hacerlo publico para evitar
-configurar credenciales.
+`infrastructure/deployment/deploy-home.py` despliega el WMS desde su repositorio
+publico. El mismo agente puede revisar un repositorio privado en modo de solo
+lectura con un token limitado a ese repositorio.
 
 Se ejecuta desde una copia local revisada, nunca desde una rama que llegue
 por PR. Recibe un Compose fijo y no adopta automaticamente cambios de Compose,
@@ -107,6 +106,54 @@ de una recuperacion comprobada. Conservar las imagenes y releases anteriores.
 
 No usar `git pull` ni `docker compose up --build` sobre codigo sin revisar
 como sustituto de este control. No ejecutar `down -v`.
+
+## Revisar Triton Integraciones
+
+El servicio de usuario `triton-integraciones-review.service` consulta `main`
+cada cinco minutos. Registra en el journal el PR y el SHA cuando el propietario
+fusiona un cambio que llega a la punta de la rama. Su estado se guarda en
+`~/.local/state/triton-integraciones-review/review.json`. Las consultas y el
+estado son independientes del despliegue del WMS.
+
+Desde una copia revisada de `main`, ejecuta lo siguiente con la cuenta Linux
+que administrara este servicio. Sustituye `OWNER` por el propietario de
+`triton-integraciones`.
+
+```bash
+config="$HOME/.config/triton-integraciones-review"
+install -d -m 700 "$config"
+mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user"
+install -m 644 infrastructure/deployment/deploy-home.py \
+  "$HOME/.local/bin/triton-integraciones-review.py"
+install -m 644 infrastructure/deployment/triton-integraciones-review.service \
+  "$HOME/.config/systemd/user/"
+printf 'TRITON_REVIEW_REPOSITORY=%s\n' 'OWNER/triton-integraciones' > "$config/repository.env"
+```
+
+En GitHub, crea un [token de acceso detallado][github-pat] limitado a
+`triton-integraciones`, con `Contents: Read` y `Pull requests: Read`.
+Guarda el token en `~/.config/triton-integraciones-review/github.token` con
+permisos `0600`. Para crearlo sin escribir la clave en el historial, pega el
+token en el prompt siguiente.
+
+```bash
+read -rsp 'Token de GitHub: ' integraciones_token
+printf '\n'
+(umask 077 && printf '%s\n' "$integraciones_token" > "$config/github.token")
+unset integraciones_token
+chmod 600 "$config/github.token"
+
+systemctl --user daemon-reload
+systemctl --user enable --now triton-integraciones-review.service
+journalctl --user -u triton-integraciones-review.service -n 20 --no-pager
+```
+
+La línea `reviewed: OWNER/triton-integraciones#…` confirma la revisión del PR.
+La unidad registra candidatos para revisión y el despliegue de Integraciones se
+hace por separado. Si el gestor de usuario debe seguir activo al cerrar sesión,
+el administrador puede habilitar `loginctl enable-linger USUARIO_LINUX`.
+
+[github-pat]: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token
 
 ## Comprobaciones
 
