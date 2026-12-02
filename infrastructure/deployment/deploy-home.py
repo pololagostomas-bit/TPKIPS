@@ -1,9 +1,10 @@
-"""Poll a public GitHub branch and deploy only its owner-merged PR commits.
+"""Poll GitHub for owner-merged PRs and deploy the WMS when configured.
 
 Run on the trusted server, not from an incoming branch or a PR workflow.
 The fixed Compose configuration is supplied by the server administrator.
 """
 import argparse
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -14,11 +15,13 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-def github(repository, path):
+def github(repository, path, token=None):
     request = Request(
         f"https://api.github.com/repos/{repository}/{path}",
         headers={"Accept": "application/vnd.github+json", "User-Agent": "triton-home-deployer"},
     )
+    if token:
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     with urlopen(request, timeout=30) as response:
         return json.load(response)
 
@@ -34,6 +37,21 @@ def approved_merge(pr, repository, branch, sha):
     )
 
 
+def branch_sha(api, branch):
+    sha = api(f"commits/{quote(branch, safe='')}")["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("SHA no valido")
+    return sha
+
+
+def owner_merged_pr(api, repository, branch, sha):
+    for associated in api(f"commits/{sha}/pulls?per_page=100"):
+        number = associated["number"]
+        if approved_merge(api(f"pulls/{number}"), repository, branch, sha):
+            return number
+    return None
+
+
 def run(*args, env=None):
     return subprocess.run(args, check=True, text=True, env=env, timeout=900)
 
@@ -44,23 +62,35 @@ def save_state(path, state):
     temporary.replace(path)
 
 
+def review(args):
+    token = args.github_token_file.read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", token):
+        raise ValueError("Archivo de token de GitHub vacio o no valido")
+    api = partial(github, args.repository, token=token)
+    candidate = branch_sha(api, args.base)
+    state_path = args.state_dir / "review.json"
+    revision = {"repository": args.repository, "branch": args.base, "sha": candidate}
+    if state_path.exists():
+        previous = json.loads(state_path.read_text(encoding="utf-8"))
+        if all(previous.get(field) == value for field, value in revision.items()):
+            return "unchanged"
+    number = owner_merged_pr(api, args.repository, args.base, candidate)
+    if number is None:
+        return f"ignored: {args.repository}@{candidate} no es un PR fusionado por el propietario"
+    save_state(state_path, dict(revision, pr=number))
+    return f"reviewed: {args.repository}#{number} {candidate}"
+
+
 def deploy(args):
     state_path = args.state_dir / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
-    candidate = github(args.repository, f"commits/{quote(args.base, safe='')}")["sha"]
+    api = partial(github, args.repository)
+    candidate = branch_sha(api, args.base)
     if candidate == state["sha"]:
         return "unchanged"
     if state.get("blocked_sha"):
         return "blocked: revisar el fallo anterior antes de cualquier despliegue"
-    if not re.fullmatch(r"[0-9a-f]{40}", candidate):
-        raise ValueError("SHA no valido")
-    associated = github(args.repository, f"commits/{candidate}/pulls?per_page=100")
-    authorized = any(
-        approved_merge(github(args.repository, f"pulls/{pr['number']}"),
-                       args.repository, args.base, candidate)
-        for pr in associated
-    )
-    if not authorized:
+    if owner_merged_pr(api, args.repository, args.base, candidate) is None:
         return "ignored: el commit no es un PR fusionado por el propietario"
 
     checkout = args.state_dir / "source"
@@ -99,17 +129,32 @@ def main():
     parser.add_argument("--repository", required=True)
     parser.add_argument("--base", default="main")
     parser.add_argument("--state-dir", required=True, type=Path)
-    parser.add_argument("--env-file", required=True, type=Path)
-    parser.add_argument("--compose-file", required=True, type=Path)
+    parser.add_argument("--env-file", type=Path)
+    parser.add_argument("--compose-file", type=Path)
     parser.add_argument("--initialize-sha", help="Record the already running version; never deploys")
+    parser.add_argument("--review-only", action="store_true", help="Record owner-merged PRs without deploying")
+    parser.add_argument("--github-token-file", type=Path, help="Read-only token for the repository under review")
     parser.add_argument("--watch", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repository):
         parser.error("Repositorio no valido")
-    for key in ("state_dir", "env_file", "compose_file"):
-        setattr(args, key, getattr(args, key).resolve())
-    if not args.env_file.is_file() or not args.compose_file.is_file():
-        parser.error("Falta configuracion local")
+    if args.review_only:
+        if not args.github_token_file or not args.github_token_file.is_file():
+            parser.error("--review-only requiere un archivo --github-token-file")
+        if args.initialize_sha or args.env_file or args.compose_file:
+            parser.error("--review-only no acepta argumentos de despliegue")
+        check = review
+    else:
+        if args.github_token_file:
+            parser.error("--github-token-file requiere --review-only")
+        if not args.env_file or not args.compose_file:
+            parser.error("Falta --env-file o --compose-file")
+        args.env_file = args.env_file.resolve()
+        args.compose_file = args.compose_file.resolve()
+        if not args.env_file.is_file() or not args.compose_file.is_file():
+            parser.error("Falta configuracion local")
+        check = deploy
+    args.state_dir = args.state_dir.resolve()
     args.state_dir.mkdir(parents=True, exist_ok=True)
     import fcntl
     with (args.state_dir / "deploy.lock").open("w") as lock:
@@ -123,7 +168,7 @@ def main():
             return
         while True:
             try:
-                result = deploy(args)
+                result = check(args)
                 if result != "unchanged":
                     print(result, flush=True)
             except Exception as error:

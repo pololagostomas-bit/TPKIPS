@@ -1,0 +1,12 @@
+[Unit]
+Description=Revisión de actualizaciones de Triton Integraciones
+
+[Service]
+EnvironmentFile=%h/.config/triton-integraciones-review/repository.env
+ExecStart=/usr/bin/python3 %h/.local/bin/triton-integraciones-review.py --repository ${TRITON_REVIEW_REPOSITORY} --base main --state-dir %h/.local/state/triton-integraciones-review --github-token-file %h/.config/triton-integraciones-review/github.token --review-only --watch
+UMask=0077
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=default.target
