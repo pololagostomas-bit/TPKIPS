@@ -260,7 +260,7 @@ window.WmsTruckScan = (() => {
         const missing = data.total_pieces == null ? null
           : data.pending_arrival_pieces ?? Math.max(0, Number(data.total_pieces) - received);
         progress.innerHTML = `<p>Recibidos en WMS: <strong>${received}</strong> · Total DHL: <strong>${data.total_pieces == null ? 'Sin informar' : Number(data.total_pieces)}</strong> · Pendientes de arribo: <strong>${missing == null ? 'Sin informar' : Number(missing)}</strong>${coverage}</p>`
-          + (data.checked_at && !data.dispatch ? '<p>DHL no informó bultos en reparto para la fecha de este camión.</p>' : '')
+          + (data.checked_at && !data.dispatch ? '<p>Sin detalle de reparto DHL para la fecha de este camión.</p>' : '')
           + (canReviewPieceCodes() && data.can_view_piece_codes === true && data.received_piece_ids?.length ? `<details><summary>Bultos recibidos (${received})</summary><ul>${data.received_piece_ids.map(code => `<li>${esc(code)}</li>`).join('')}</ul>${received > data.received_piece_ids.length ? '<p>Se muestran los primeros 20.</p>' : ''}</details>` : '');
       }
       host.dataset.state = data.error ? 'warning' : data.state;
@@ -431,7 +431,7 @@ window.WmsTruckScan = (() => {
     if ($('scanDhlStatus')) $('scanDhlStatus').hidden = true;
     if ($('scanDhlProgress')) $('scanDhlProgress').hidden = true;
     update();
-    if (match) loadDhl(Number(match.id));
+    if (match) loadDhl(Number(match.id), false);
     focusScan($('scanTruckPackageCode'));
   }
   async function scanBl(reviewedCode = '', cameraContext = null) {

@@ -2247,11 +2247,13 @@ def _truck_bl_context(connection, shipment, previously_received, guide):
     dhl_expected = status.get('total_pieces')
     recorded = float(dict(shipment).get('expected_total_packages') or 0)
     expected = dhl_expected if dhl_expected and dhl_expected > 0 else float(shipment['expected_packages'] or recorded)
+    progress = {'expected': expected if expected > 0 else None,
+                'source': 'DHL' if dhl_expected and dhl_expected > 0 else 'WMS' if shipment['expected_packages'] else 'Registrado' if recorded else '',
+                'previously_received': previously_received}
+    if status.get('dispatch') is not None:
+        progress['dispatch'] = status['dispatch']
     return {'brands': _shipment_brands(connection, int(shipment['id']), shipment['brand_summary']),
-            'package_progress': {'expected': expected if expected > 0 else None,
-                                 'source': 'DHL' if dhl_expected and dhl_expected > 0 else 'WMS' if shipment['expected_packages'] else 'Registrado' if recorded else '',
-                                 'previously_received': previously_received,
-                                 'dispatch': status.get('dispatch')}}
+            'package_progress': progress}
 
 
 def _registered_truck_package_count(connection, guide, shipment_id):

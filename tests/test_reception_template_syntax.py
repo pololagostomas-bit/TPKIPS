@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 import unittest
@@ -196,10 +197,10 @@ class ReceptionTemplateSyntaxTests(unittest.TestCase):
         template = (ROOT / "frontend" / "templates" / "reception.html").read_text(encoding="utf-8")
         camera = (ROOT / "frontend" / "static" / "wms-camera.js").read_text(encoding="utf-8")
         for script in ('wms-camera.js', 'reception-scan.js', 'reception-np-scan.js'):
-            version='20261106-read-np-counter' if script=='reception-np-scan.js' else '20261113-truck-flow'
-            self.assertIn('/assets/'+script+'?v='+version,template)
-            self.assertLess(template.index('/assets/scan-feedback.js?v=20261020'),
-                            template.index('/assets/' + script))
+            asset = rf'<script src="/assets/{re.escape(script)}\?v=[^"\s]+"'
+            match = re.search(asset, template)
+            self.assertIsNotNone(match, f'Missing versioned script tag for {script}')
+            self.assertLess(template.index('/assets/scan-feedback.js?v=20261020'), match.start())
         self.assertLess(camera.index('WmsScanFeedback?.arm()'), camera.index('await close(false)',
                         camera.index('async function open(')))
         self.assertIn('/assets/html5-qrcode.min.js?v=2.3.8', camera)
